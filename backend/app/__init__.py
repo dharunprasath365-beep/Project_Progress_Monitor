@@ -1,0 +1,1 @@
+"""HackPulse FastAPI backend package."""

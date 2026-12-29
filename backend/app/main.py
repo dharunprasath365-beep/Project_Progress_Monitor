@@ -1,0 +1,954 @@
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from datetime import timedelta
+
+from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import select
+from sqlalchemy.orm import Session, joinedload, selectinload
+
+from app.auth import create_access_token, get_current_user, hash_password, verify_password
+from app.config import get_settings
+from app.database import SessionLocal, ensure_utc, get_db, init_schema, utcnow
+from app.models import (
+    Deliverable,
+    Event,
+    EventMember,
+    Praise,
+    ProgressUpdate,
+    Reaction,
+    Reminder,
+    UpdateComment,
+    User,
+)
+from app.schemas import (
+    AuthResponse,
+    CommentCreate,
+    CommentOut,
+    DashboardOverview,
+    DeliverableCreate,
+    DeliverableOut,
+    DeliverableUpdate,
+    DigestResponse,
+    EventCreate,
+    EventMemberAdd,
+    EventSummary,
+    EventUpdate,
+    LeaderboardRow,
+    LoginRequest,
+    PraiseCreate,
+    PraiseOut,
+    ProfileUpdateRequest,
+    ProgressUpdateOut,
+    ReactionToggleRequest,
+    RegisterRequest,
+    ReminderCreate,
+    ReminderOut,
+    ReminderPatch,
+    SmartReminderResult,
+    UpdateCreate,
+    UpdatePatch,
+    UserBrief,
+)
+from app.seed import seed_if_empty
+from app.services import (
+    build_digest,
+    build_event_summary,
+    build_overview,
+    compute_leaderboard,
+    create_starter_deliverables,
+    deliverable_to_out,
+    generate_smart_reminders,
+    load_updates_with_relations,
+    praise_to_out,
+    reminder_to_out,
+    update_to_out,
+    user_to_brief,
+)
+
+AVATAR_PALETTE = [
+    "#4F46E5",
+    "#0D9488",
+    "#D97706",
+    "#E11D48",
+    "#7C3AED",
+    "#0284C7",
+    "#059669",
+]
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    settings = get_settings()
+    init_schema()
+    if settings.seed_demo_data:
+        db = SessionLocal()
+        try:
+            seed_if_empty(db)
+        finally:
+            db.close()
+    yield
+
+
+settings = get_settings()
+app = FastAPI(
+    title="HackPulse API",
+    description="Progress, reaction, praise, and reminder manager for hackathons, competitions, and paper presentations.",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_origin_regex=settings.cors_origin_regex or None,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# ---------------------------------------------------------------------------
+# Health & meta
+# ---------------------------------------------------------------------------
+@app.get("/api/health")
+def health_check():
+    return {
+        "status": "ok",
+        "app": "HackPulse",
+        "database": settings.db_info,
+        "timestamp": utcnow().isoformat(),
+    }
+
+
+@app.get("/api/demo-accounts", response_model=list[UserBrief])
+def list_demo_accounts(db: Session = Depends(get_db)):
+    demo_emails = [
+        "maya@hackpulse.dev",
+        "arjun@hackpulse.dev",
+        "priya@hackpulse.dev",
+        "leo@hackpulse.dev",
+    ]
+    users = list(
+        db.scalars(select(User).where(User.email.in_(demo_emails)).order_by(User.id.asc())).all()
+    )
+    return [user_to_brief(u) for u in users if u is not None]
+
+
+# ---------------------------------------------------------------------------
+# Auth & users
+# ---------------------------------------------------------------------------
+@app.post("/api/auth/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
+def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    if "@" not in email or "." not in email.split("@")[-1]:
+        raise HTTPException(status_code=400, detail="Please enter a valid email address")
+    if db.scalar(select(User).where(User.email == email)):
+        raise HTTPException(status_code=409, detail="An account with this email already exists")
+
+    user_count = len(list(db.scalars(select(User.id)).all()))
+    color = payload.avatar_color or AVATAR_PALETTE[user_count % len(AVATAR_PALETTE)]
+
+    user = User(
+        name=payload.name.strip(),
+        email=email,
+        password_hash=hash_password(payload.password),
+        role_title=payload.role_title.strip() or "Team Member",
+        avatar_color=color,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    token = create_access_token(user.id)
+    return AuthResponse(access_token=token, user=user_to_brief(user))  # type: ignore[arg-type]
+
+
+@app.post("/api/auth/login", response_model=AuthResponse)
+def login(payload: LoginRequest, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    user = db.scalar(select(User).where(User.email == email))
+    if not user or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    token = create_access_token(user.id)
+    return AuthResponse(access_token=token, user=user_to_brief(user))  # type: ignore[arg-type]
+
+
+@app.get("/api/auth/me", response_model=UserBrief)
+def get_me(current_user: User = Depends(get_current_user)):
+    return user_to_brief(current_user)
+
+
+@app.patch("/api/auth/me", response_model=UserBrief)
+def update_me(
+    payload: ProfileUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if payload.name is not None:
+        current_user.name = payload.name.strip()
+    if payload.role_title is not None:
+        current_user.role_title = payload.role_title.strip() or "Team Member"
+    if payload.avatar_color is not None:
+        current_user.avatar_color = payload.avatar_color.strip()
+    if payload.bio is not None:
+        current_user.bio = payload.bio.strip()
+    db.commit()
+    db.refresh(current_user)
+    return user_to_brief(current_user)
+
+
+@app.get("/api/users", response_model=list[UserBrief])
+def list_users(
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    users = list(db.scalars(select(User).order_by(User.name.asc())).all())
+    return [user_to_brief(u) for u in users if u is not None]
+
+
+# ---------------------------------------------------------------------------
+# Dashboard & Digest
+# ---------------------------------------------------------------------------
+@app.get("/api/dashboard/overview", response_model=DashboardOverview)
+def dashboard_overview(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return build_overview(db, current_user.id)
+
+
+@app.get("/api/leaderboard", response_model=list[LeaderboardRow])
+def leaderboard(
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return compute_leaderboard(db)
+
+
+@app.get("/api/digest", response_model=DigestResponse)
+def digest(
+    event_id: int | None = Query(default=None),
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return build_digest(db, event_id=event_id)
+
+
+# ---------------------------------------------------------------------------
+# Events (Hackathons, Competitions, Paper Presentations)
+# ---------------------------------------------------------------------------
+@app.get("/api/events", response_model=list[EventSummary])
+def list_events(
+    event_type: str | None = Query(default=None),
+    event_status: str | None = Query(default=None, alias="status"),
+    search: str | None = Query(default=None),
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    stmt = select(Event).order_by(Event.submission_deadline.asc(), Event.created_at.desc())
+    if event_type:
+        stmt = stmt.where(Event.event_type == event_type)
+    if event_status:
+        stmt = stmt.where(Event.status == event_status)
+    if search:
+        pattern = f"%{search.strip()}%"
+        stmt = stmt.where(Event.title.ilike(pattern) | Event.organizer.ilike(pattern))
+    events = list(db.scalars(stmt).all())
+    return [build_event_summary(db, ev) for ev in events]
+
+
+@app.post("/api/events", response_model=EventSummary, status_code=status.HTTP_201_CREATED)
+def create_event(
+    payload: EventCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    ev = Event(
+        title=payload.title.strip(),
+        event_type=payload.event_type,
+        organizer=payload.organizer.strip(),
+        description=payload.description.strip(),
+        submission_deadline=ensure_utc(payload.submission_deadline),
+        event_date=ensure_utc(payload.event_date),
+        venue=payload.venue.strip(),
+        status=payload.status,
+        stage=payload.stage.strip() or "Ideation",
+        repo_url=payload.repo_url.strip(),
+        deck_url=payload.deck_url.strip(),
+        paper_url=payload.paper_url.strip(),
+        owner_id=current_user.id,
+    )
+    db.add(ev)
+    db.flush()
+
+    member_ids = set(payload.member_ids)
+    member_ids.add(current_user.id)
+    for uid in member_ids:
+        user = db.get(User, uid)
+        if user:
+            db.add(
+                EventMember(
+                    event_id=ev.id,
+                    user_id=uid,
+                    event_role="Lead" if uid == current_user.id else "Builder",
+                )
+            )
+
+    if payload.add_starter_checklist:
+        create_starter_deliverables(db, ev, current_user.id)
+
+    db.add(
+        ProgressUpdate(
+            event_id=ev.id,
+            author_id=current_user.id,
+            category="milestone",
+            status_tag="in_progress",
+            content=f"Kicked off {ev.title} ({ev.event_type}). Starter checklist is ready — claim deliverables and drop frequent pulse updates!",
+            pinned=True,
+        )
+    )
+
+    db.commit()
+    db.refresh(ev)
+    return build_event_summary(db, ev)
+
+
+@app.get("/api/events/{event_id}", response_model=EventSummary)
+def get_event(
+    event_id: int,
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    ev = db.get(Event, event_id)
+    if not ev:
+        raise HTTPException(status_code=404, detail="Event not found")
+    return build_event_summary(db, ev)
+
+
+@app.patch("/api/events/{event_id}", response_model=EventSummary)
+def update_event(
+    event_id: int,
+    payload: EventUpdate,
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    ev = db.get(Event, event_id)
+    if not ev:
+        raise HTTPException(status_code=404, detail="Event not found")
+
+    data = payload.model_dump(exclude_unset=True)
+    for field in ("submission_deadline", "event_date"):
+        if field in data:
+            data[field] = ensure_utc(data[field])
+    for key, value in data.items():
+        if isinstance(value, str):
+            value = value.strip()
+        setattr(ev, key, value)
+    db.commit()
+    db.refresh(ev)
+    return build_event_summary(db, ev)
+
+
+@app.delete("/api/events/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_event(
+    event_id: int,
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    ev = db.get(Event, event_id)
+    if not ev:
+        raise HTTPException(status_code=404, detail="Event not found")
+    db.delete(ev)
+    db.commit()
+
+
+@app.post("/api/events/{event_id}/members", response_model=EventSummary)
+def add_event_member(
+    event_id: int,
+    payload: EventMemberAdd,
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    ev = db.get(Event, event_id)
+    if not ev:
+        raise HTTPException(status_code=404, detail="Event not found")
+    user = db.get(User, payload.user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    existing = db.scalar(
+        select(EventMember).where(
+            EventMember.event_id == event_id,
+            EventMember.user_id == payload.user_id,
+        )
+    )
+    if existing:
+        existing.event_role = payload.event_role.strip() or existing.event_role
+    else:
+        db.add(
+            EventMember(
+                event_id=event_id,
+                user_id=payload.user_id,
+                event_role=payload.event_role.strip() or "Builder",
+            )
+        )
+    db.commit()
+    db.refresh(ev)
+    return build_event_summary(db, ev)
+
+
+@app.delete("/api/events/{event_id}/members/{user_id}", response_model=EventSummary)
+def remove_event_member(
+    event_id: int,
+    user_id: int,
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    ev = db.get(Event, event_id)
+    if not ev:
+        raise HTTPException(status_code=404, detail="Event not found")
+    membership = db.scalar(
+        select(EventMember).where(
+            EventMember.event_id == event_id,
+            EventMember.user_id == user_id,
+        )
+    )
+    if membership:
+        db.delete(membership)
+        db.commit()
+    db.refresh(ev)
+    return build_event_summary(db, ev)
+
+
+# ---------------------------------------------------------------------------
+# Deliverables / Checklists
+# ---------------------------------------------------------------------------
+@app.get("/api/deliverables", response_model=list[DeliverableOut])
+def list_deliverables(
+    event_id: int | None = Query(default=None),
+    owner_id: int | None = Query(default=None),
+    deliv_status: str | None = Query(default=None, alias="status"),
+    category: str | None = Query(default=None),
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    stmt = (
+        select(Deliverable)
+        .options(joinedload(Deliverable.event), joinedload(Deliverable.owner))
+        .order_by(Deliverable.sort_order.asc(), Deliverable.due_at.asc(), Deliverable.id.asc())
+    )
+    if event_id is not None:
+        stmt = stmt.where(Deliverable.event_id == event_id)
+    if owner_id is not None:
+        stmt = stmt.where(Deliverable.owner_id == owner_id)
+    if deliv_status:
+        stmt = stmt.where(Deliverable.status == deliv_status)
+    if category:
+        stmt = stmt.where(Deliverable.category == category)
+    items = list(db.scalars(stmt).all())
+    return [deliverable_to_out(d) for d in items]
+
+
+@app.post(
+    "/api/events/{event_id}/deliverables",
+    response_model=DeliverableOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_deliverable(
+    event_id: int,
+    payload: DeliverableCreate,
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    ev = db.get(Event, event_id)
+    if not ev:
+        raise HTTPException(status_code=404, detail="Event not found")
+    count = len(
+        list(db.scalars(select(Deliverable.id).where(Deliverable.event_id == event_id)).all())
+    )
+    d = Deliverable(
+        event_id=event_id,
+        title=payload.title.strip(),
+        category=payload.category,
+        owner_id=payload.owner_id,
+        status=payload.status,
+        priority=payload.priority,
+        due_at=ensure_utc(payload.due_at),
+        completed_at=utcnow() if payload.status == "done" else None,
+        notes=payload.notes.strip(),
+        sort_order=count,
+    )
+    db.add(d)
+    db.commit()
+    loaded = db.scalar(
+        select(Deliverable)
+        .options(joinedload(Deliverable.event), joinedload(Deliverable.owner))
+        .where(Deliverable.id == d.id)
+    )
+    return deliverable_to_out(loaded)  # type: ignore[arg-type]
+
+
+@app.patch("/api/deliverables/{deliverable_id}", response_model=DeliverableOut)
+def update_deliverable(
+    deliverable_id: int,
+    payload: DeliverableUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    d = db.scalar(
+        select(Deliverable)
+        .options(joinedload(Deliverable.event), joinedload(Deliverable.owner))
+        .where(Deliverable.id == deliverable_id)
+    )
+    if not d:
+        raise HTTPException(status_code=404, detail="Deliverable not found")
+
+    prev_status = d.status
+    data = payload.model_dump(exclude_unset=True)
+    post_update = data.pop("post_update", False)
+    if "due_at" in data:
+        data["due_at"] = ensure_utc(data["due_at"])
+
+    for key, value in data.items():
+        if isinstance(value, str):
+            value = value.strip()
+        setattr(d, key, value)
+
+    if d.status == "done" and prev_status != "done":
+        d.completed_at = utcnow()
+        # Automatically mark linked open reminders as done
+        linked_reminders = list(
+            db.scalars(
+                select(Reminder).where(
+                    Reminder.deliverable_id == d.id, Reminder.status != "done"
+                )
+            ).all()
+        )
+        for rem in linked_reminders:
+            rem.status = "done"
+            rem.completed_at = utcnow()
+
+        if post_update:
+            db.add(
+                ProgressUpdate(
+                    event_id=d.event_id,
+                    author_id=current_user.id,
+                    category=d.category,
+                    status_tag="done",
+                    content=f"Completed deliverable: {d.title}!"
+                    + (f" — {d.notes}" if d.notes else ""),
+                )
+            )
+    elif d.status != "done":
+        d.completed_at = None
+
+    db.commit()
+    loaded = db.scalar(
+        select(Deliverable)
+        .options(joinedload(Deliverable.event), joinedload(Deliverable.owner))
+        .where(Deliverable.id == deliverable_id)
+    )
+    return deliverable_to_out(loaded)  # type: ignore[arg-type]
+
+
+@app.delete("/api/deliverables/{deliverable_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_deliverable(
+    deliverable_id: int,
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    d = db.get(Deliverable, deliverable_id)
+    if not d:
+        raise HTTPException(status_code=404, detail="Deliverable not found")
+    db.delete(d)
+    db.commit()
+
+
+# ---------------------------------------------------------------------------
+# Frequent Progress Updates, Reactions & Comments
+# ---------------------------------------------------------------------------
+@app.get("/api/updates", response_model=list[ProgressUpdateOut])
+def list_updates(
+    event_id: int | None = Query(default=None),
+    category: str | None = Query(default=None),
+    status_tag: str | None = Query(default=None),
+    search: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=200),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    rows = load_updates_with_relations(
+        db,
+        event_id=event_id,
+        category=category,
+        status_tag=status_tag,
+        search=search,
+        limit=limit,
+    )
+    return [update_to_out(u, current_user.id) for u in rows]
+
+
+def _get_update_loaded(db: Session, update_id: int) -> ProgressUpdate:
+    row = db.scalar(
+        select(ProgressUpdate)
+        .options(
+            joinedload(ProgressUpdate.event),
+            joinedload(ProgressUpdate.author),
+            selectinload(ProgressUpdate.reactions).joinedload(Reaction.user),
+            selectinload(ProgressUpdate.comments).joinedload(UpdateComment.author),
+            selectinload(ProgressUpdate.praises).joinedload(Praise.from_user),
+            selectinload(ProgressUpdate.praises).joinedload(Praise.to_user),
+            selectinload(ProgressUpdate.praises).joinedload(Praise.event),
+        )
+        .where(ProgressUpdate.id == update_id)
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Progress update not found")
+    return row
+
+
+@app.post("/api/updates", response_model=ProgressUpdateOut, status_code=status.HTTP_201_CREATED)
+def create_update(
+    payload: UpdateCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    ev = db.get(Event, payload.event_id)
+    if not ev:
+        raise HTTPException(status_code=404, detail="Event not found")
+
+    u = ProgressUpdate(
+        event_id=payload.event_id,
+        author_id=current_user.id,
+        category=payload.category,
+        status_tag=payload.status_tag,
+        content=payload.content.strip(),
+        link_url=payload.link_url.strip(),
+        pinned=payload.pinned,
+    )
+    db.add(u)
+    db.commit()
+    return update_to_out(_get_update_loaded(db, u.id), current_user.id)
+
+
+@app.patch("/api/updates/{update_id}", response_model=ProgressUpdateOut)
+def patch_update(
+    update_id: int,
+    payload: UpdatePatch,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    u = db.get(ProgressUpdate, update_id)
+    if not u:
+        raise HTTPException(status_code=404, detail="Progress update not found")
+    data = payload.model_dump(exclude_unset=True)
+    for key, val in data.items():
+        if isinstance(val, str):
+            val = val.strip()
+        setattr(u, key, val)
+    db.commit()
+    return update_to_out(_get_update_loaded(db, update_id), current_user.id)
+
+
+@app.delete("/api/updates/{update_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_update(
+    update_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    u = db.get(ProgressUpdate, update_id)
+    if not u:
+        raise HTTPException(status_code=404, detail="Progress update not found")
+    if u.author_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Only the author can delete this update")
+    db.delete(u)
+    db.commit()
+
+
+@app.post("/api/updates/{update_id}/reactions", response_model=ProgressUpdateOut)
+def toggle_reaction(
+    update_id: int,
+    payload: ReactionToggleRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    u = db.get(ProgressUpdate, update_id)
+    if not u:
+        raise HTTPException(status_code=404, detail="Progress update not found")
+
+    emoji = payload.emoji.strip()
+    existing = db.scalar(
+        select(Reaction).where(
+            Reaction.update_id == update_id,
+            Reaction.user_id == current_user.id,
+            Reaction.emoji == emoji,
+        )
+    )
+    if existing:
+        db.delete(existing)
+    else:
+        db.add(Reaction(update_id=update_id, user_id=current_user.id, emoji=emoji))
+    db.commit()
+    return update_to_out(_get_update_loaded(db, update_id), current_user.id)
+
+
+@app.post(
+    "/api/updates/{update_id}/comments",
+    response_model=CommentOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_comment(
+    update_id: int,
+    payload: CommentCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    u = db.get(ProgressUpdate, update_id)
+    if not u:
+        raise HTTPException(status_code=404, detail="Progress update not found")
+    c = UpdateComment(
+        update_id=update_id,
+        author_id=current_user.id,
+        content=payload.content.strip(),
+    )
+    db.add(c)
+    db.commit()
+    loaded = db.scalar(
+        select(UpdateComment)
+        .options(joinedload(UpdateComment.author))
+        .where(UpdateComment.id == c.id)
+    )
+    return CommentOut(
+        id=loaded.id,  # type: ignore[union-attr]
+        update_id=loaded.update_id,  # type: ignore[union-attr]
+        author=user_to_brief(loaded.author),  # type: ignore[arg-type, union-attr]
+        content=loaded.content,  # type: ignore[union-attr]
+        created_at=ensure_utc(loaded.created_at) or utcnow(),  # type: ignore[union-attr]
+    )
+
+
+# ---------------------------------------------------------------------------
+# Praises / Kudos
+# ---------------------------------------------------------------------------
+@app.get("/api/praises", response_model=list[PraiseOut])
+def list_praises(
+    event_id: int | None = Query(default=None),
+    to_user_id: int | None = Query(default=None),
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    stmt = (
+        select(Praise)
+        .options(
+            joinedload(Praise.event),
+            joinedload(Praise.from_user),
+            joinedload(Praise.to_user),
+        )
+        .order_by(Praise.created_at.desc())
+    )
+    if event_id is not None:
+        stmt = stmt.where(Praise.event_id == event_id)
+    if to_user_id is not None:
+        stmt = stmt.where(Praise.to_user_id == to_user_id)
+    rows = list(db.scalars(stmt).all())
+    return [praise_to_out(p) for p in rows]
+
+
+@app.post("/api/praises", response_model=PraiseOut, status_code=status.HTTP_201_CREATED)
+def create_praise(
+    payload: PraiseCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    target = db.get(User, payload.to_user_id)
+    if not target:
+        raise HTTPException(status_code=404, detail="Recipient not found")
+    if payload.event_id is not None and not db.get(Event, payload.event_id):
+        raise HTTPException(status_code=404, detail="Event not found")
+    if payload.update_id is not None and not db.get(ProgressUpdate, payload.update_id):
+        raise HTTPException(status_code=404, detail="Progress update not found")
+
+    p = Praise(
+        event_id=payload.event_id,
+        update_id=payload.update_id,
+        from_user_id=current_user.id,
+        to_user_id=payload.to_user_id,
+        badge=payload.badge.strip() or "Team Anchor",
+        message=payload.message.strip(),
+    )
+    db.add(p)
+    db.commit()
+    loaded = db.scalar(
+        select(Praise)
+        .options(
+            joinedload(Praise.event),
+            joinedload(Praise.from_user),
+            joinedload(Praise.to_user),
+        )
+        .where(Praise.id == p.id)
+    )
+    return praise_to_out(loaded)  # type: ignore[arg-type]
+
+
+# ---------------------------------------------------------------------------
+# Reminders & Team Nudges
+# ---------------------------------------------------------------------------
+@app.get("/api/reminders", response_model=list[ReminderOut])
+def list_reminders(
+    event_id: int | None = Query(default=None),
+    assignee_id: int | None = Query(default=None),
+    rem_status: str | None = Query(default=None, alias="status"),
+    only_mine: bool = Query(default=False),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    now = utcnow()
+    stmt = (
+        select(Reminder)
+        .options(
+            joinedload(Reminder.event),
+            joinedload(Reminder.assignee),
+            joinedload(Reminder.created_by),
+        )
+        .order_by(Reminder.due_at.asc(), Reminder.created_at.desc())
+    )
+    if event_id is not None:
+        stmt = stmt.where(Reminder.event_id == event_id)
+    if only_mine:
+        stmt = stmt.where(Reminder.assignee_id == current_user.id)
+    elif assignee_id is not None:
+        stmt = stmt.where(Reminder.assignee_id == assignee_id)
+    if rem_status == "open":
+        stmt = stmt.where(Reminder.status != "done")
+    elif rem_status:
+        stmt = stmt.where(Reminder.status == rem_status)
+    rows = list(db.scalars(stmt).all())
+    outs = [reminder_to_out(r, now) for r in rows]
+    # Surface overdue items first among open reminders.
+    outs.sort(key=lambda r: (1 if r.status == "done" else 0, 0 if r.is_overdue else 1, r.due_at))
+    return outs
+
+
+@app.post("/api/reminders", response_model=ReminderOut, status_code=status.HTTP_201_CREATED)
+def create_reminder(
+    payload: ReminderCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    rem = Reminder(
+        event_id=payload.event_id,
+        deliverable_id=payload.deliverable_id,
+        assignee_id=payload.assignee_id,
+        created_by_id=current_user.id,
+        title=payload.title.strip(),
+        message=payload.message.strip(),
+        due_at=ensure_utc(payload.due_at) or (utcnow() + timedelta(hours=6)),
+        priority=payload.priority,
+        status="pending",
+        kind=payload.kind,
+    )
+    db.add(rem)
+    db.commit()
+    loaded = db.scalar(
+        select(Reminder)
+        .options(
+            joinedload(Reminder.event),
+            joinedload(Reminder.assignee),
+            joinedload(Reminder.created_by),
+        )
+        .where(Reminder.id == rem.id)
+    )
+    return reminder_to_out(loaded)  # type: ignore[arg-type]
+
+
+@app.patch("/api/reminders/{reminder_id}", response_model=ReminderOut)
+def update_reminder(
+    reminder_id: int,
+    payload: ReminderPatch,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    rem = db.get(Reminder, reminder_id)
+    if not rem:
+        raise HTTPException(status_code=404, detail="Reminder not found")
+
+    if payload.title is not None:
+        rem.title = payload.title.strip()
+    if payload.message is not None:
+        rem.message = payload.message.strip()
+    if payload.due_at is not None:
+        rem.due_at = ensure_utc(payload.due_at) or rem.due_at
+    if payload.priority is not None:
+        rem.priority = payload.priority
+
+    if payload.snooze_minutes is not None:
+        rem.status = "snoozed"
+        rem.snoozed_until = utcnow() + timedelta(minutes=payload.snooze_minutes)
+    elif payload.status is not None:
+        rem.status = payload.status
+        if payload.status == "done":
+            rem.completed_at = utcnow()
+            if payload.post_update and rem.event_id:
+                db.add(
+                    ProgressUpdate(
+                        event_id=rem.event_id,
+                        author_id=current_user.id,
+                        category="milestone",
+                        status_tag="done",
+                        content=f"Completed reminder: {rem.title}",
+                    )
+                )
+        else:
+            rem.completed_at = None
+
+    db.commit()
+    loaded = db.scalar(
+        select(Reminder)
+        .options(
+            joinedload(Reminder.event),
+            joinedload(Reminder.assignee),
+            joinedload(Reminder.created_by),
+        )
+        .where(Reminder.id == reminder_id)
+    )
+    return reminder_to_out(loaded)  # type: ignore[arg-type]
+
+
+@app.delete("/api/reminders/{reminder_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_reminder(
+    reminder_id: int,
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    rem = db.get(Reminder, reminder_id)
+    if not rem:
+        raise HTTPException(status_code=404, detail="Reminder not found")
+    db.delete(rem)
+    db.commit()
+
+
+@app.post("/api/reminders/generate-smart", response_model=SmartReminderResult)
+def run_smart_reminders(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    created = generate_smart_reminders(db, creator_id=current_user.id)
+    ids = [r.id for r in created]
+    loaded = []
+    if ids:
+        rows = list(
+            db.scalars(
+                select(Reminder)
+                .options(
+                    joinedload(Reminder.event),
+                    joinedload(Reminder.assignee),
+                    joinedload(Reminder.created_by),
+                )
+                .where(Reminder.id.in_(ids))
+            ).all()
+        )
+        loaded = [reminder_to_out(r) for r in rows]
+    return SmartReminderResult(created_count=len(loaded), created_reminders=loaded)

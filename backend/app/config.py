@@ -1,0 +1,82 @@
+from __future__ import annotations
+
+from functools import lru_cache
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def normalize_database_url(raw_url: str) -> str:
+    """Normalize PostgreSQL/Neon URLs to use psycopg v3 with SSL."""
+    url = raw_url.strip()
+    if url.startswith("postgres://"):
+        url = "postgresql+psycopg://" + url[len("postgres://") :]
+    elif url.startswith("postgresql://"):
+        url = "postgresql+psycopg://" + url[len("postgresql://") :]
+
+    if url.startswith("postgresql+psycopg://"):
+        parts = urlsplit(url)
+        query = dict(parse_qsl(parts.query, keep_blank_values=True))
+        if parts.hostname and parts.hostname.endswith(".neon.tech"):
+            query.setdefault("sslmode", "require")
+        url = urlunsplit(
+            (parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment)
+        )
+    return url
+
+
+def describe_database(url: str) -> dict[str, str]:
+    """Return non-sensitive metadata describing the active database engine."""
+    normalized = normalize_database_url(url)
+    if normalized.startswith("sqlite"):
+        return {
+            "engine": "sqlite",
+            "label": "Local SQLite (Dev)",
+            "provider": "local",
+        }
+    parts = urlsplit(normalized)
+    host = parts.hostname or ""
+    if "neon.tech" in host:
+        return {
+            "engine": "postgresql",
+            "label": "Neon PostgreSQL",
+            "provider": "neon",
+        }
+    return {
+        "engine": "postgresql",
+        "label": "PostgreSQL",
+        "provider": "postgres",
+    }
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    database_url: str = "sqlite:///./hackpulse_dev.db"
+    jwt_secret: str = "hackpulse-dev-secret-change-in-production"
+    access_token_expire_minutes: int = 60 * 24 * 7  # 7 days
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    cors_origin_regex: str | None = None
+    seed_demo_data: bool = True
+    environment: str = "development"
+
+    @property
+    def normalized_database_url(self) -> str:
+        return normalize_database_url(self.database_url)
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def db_info(self) -> dict[str, str]:
+        return describe_database(self.database_url)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

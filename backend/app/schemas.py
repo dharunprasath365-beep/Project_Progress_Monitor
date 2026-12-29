@@ -1,0 +1,343 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+EventType = Literal["hackathon", "competition", "paper"]
+EventStatus = Literal["upcoming", "active", "submitted", "completed"]
+CategoryType = Literal[
+    "ppt",
+    "codebase",
+    "api",
+    "design",
+    "research",
+    "demo",
+    "blocker",
+    "milestone",
+    "general",
+]
+UpdateStatusTag = Literal["done", "in_progress", "review", "blocked"]
+DeliverableStatus = Literal["todo", "in_progress", "done", "blocked"]
+PriorityLevel = Literal["low", "medium", "high", "critical"]
+ReminderStatus = Literal["pending", "acknowledged", "done", "snoozed"]
+ReminderKind = Literal["reminder", "nudge", "smart_deadline", "smart_checkin"]
+
+
+class UserBrief(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    email: str
+    role_title: str
+    avatar_color: str
+    bio: str = ""
+    created_at: datetime | None = None
+
+
+class RegisterRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    email: str = Field(min_length=4, max_length=180)
+    password: str = Field(min_length=6, max_length=128)
+    role_title: str = Field(default="Team Member", max_length=100)
+    avatar_color: str | None = Field(default=None, max_length=16)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=4, max_length=180)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class ProfileUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=100)
+    role_title: str | None = Field(default=None, max_length=100)
+    avatar_color: str | None = Field(default=None, max_length=16)
+    bio: str | None = Field(default=None, max_length=240)
+
+
+class AuthResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserBrief
+
+
+class EventMemberOut(BaseModel):
+    id: int
+    user: UserBrief
+    event_role: str
+    joined_at: datetime
+    updates_count: int = 0
+    deliverables_done: int = 0
+    deliverables_total: int = 0
+    praise_received: int = 0
+    last_update_at: datetime | None = None
+
+
+class EventMemberAdd(BaseModel):
+    user_id: int
+    event_role: str = Field(default="Builder", max_length=60)
+
+
+class EventCreate(BaseModel):
+    title: str = Field(min_length=2, max_length=160)
+    event_type: EventType = "hackathon"
+    organizer: str = Field(default="", max_length=140)
+    description: str = Field(default="", max_length=2000)
+    submission_deadline: datetime | None = None
+    event_date: datetime | None = None
+    venue: str = Field(default="", max_length=140)
+    status: EventStatus = "active"
+    stage: str = Field(default="Ideation", max_length=48)
+    repo_url: str = Field(default="", max_length=400)
+    deck_url: str = Field(default="", max_length=400)
+    paper_url: str = Field(default="", max_length=400)
+    member_ids: list[int] = Field(default_factory=list)
+    add_starter_checklist: bool = True
+
+
+class EventUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=2, max_length=160)
+    event_type: EventType | None = None
+    organizer: str | None = Field(default=None, max_length=140)
+    description: str | None = Field(default=None, max_length=2000)
+    submission_deadline: datetime | None = None
+    event_date: datetime | None = None
+    venue: str | None = None
+    status: EventStatus | None = None
+    stage: str | None = Field(default=None, max_length=48)
+    repo_url: str | None = Field(default=None, max_length=400)
+    deck_url: str | None = Field(default=None, max_length=400)
+    paper_url: str | None = Field(default=None, max_length=400)
+
+
+class CategoryStat(BaseModel):
+    category: str
+    total: int
+    done: int
+
+
+class EventSummary(BaseModel):
+    id: int
+    title: str
+    event_type: str
+    organizer: str
+    description: str
+    submission_deadline: datetime | None = None
+    event_date: datetime | None = None
+    venue: str
+    status: str
+    stage: str
+    repo_url: str
+    deck_url: str
+    paper_url: str
+    owner_id: int | None = None
+    created_at: datetime
+    updated_at: datetime
+    readiness_pct: int = 0
+    deliverables_total: int = 0
+    deliverables_done: int = 0
+    updates_count: int = 0
+    open_reminders_count: int = 0
+    praise_count: int = 0
+    last_update_at: datetime | None = None
+    members: list[EventMemberOut] = Field(default_factory=list)
+    category_breakdown: list[CategoryStat] = Field(default_factory=list)
+
+
+class DeliverableCreate(BaseModel):
+    title: str = Field(min_length=2, max_length=180)
+    category: CategoryType = "general"
+    owner_id: int | None = None
+    status: DeliverableStatus = "todo"
+    priority: PriorityLevel = "medium"
+    due_at: datetime | None = None
+    notes: str = Field(default="", max_length=1500)
+
+
+class DeliverableUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=2, max_length=180)
+    category: CategoryType | None = None
+    owner_id: int | None = None
+    status: DeliverableStatus | None = None
+    priority: PriorityLevel | None = None
+    due_at: datetime | None = None
+    notes: str | None = Field(default=None, max_length=1500)
+    post_update: bool = False
+
+
+class DeliverableOut(BaseModel):
+    id: int
+    event_id: int
+    event_title: str = ""
+    title: str
+    category: str
+    owner: UserBrief | None = None
+    status: str
+    priority: str
+    due_at: datetime | None = None
+    completed_at: datetime | None = None
+    notes: str
+    sort_order: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class UpdateCreate(BaseModel):
+    event_id: int
+    category: CategoryType = "general"
+    status_tag: UpdateStatusTag = "done"
+    content: str = Field(min_length=2, max_length=2000)
+    link_url: str = Field(default="", max_length=400)
+    pinned: bool = False
+
+
+class UpdatePatch(BaseModel):
+    content: str | None = Field(default=None, min_length=2, max_length=2000)
+    category: CategoryType | None = None
+    status_tag: UpdateStatusTag | None = None
+    link_url: str | None = Field(default=None, max_length=400)
+    pinned: bool | None = None
+
+
+class ReactionToggleRequest(BaseModel):
+    emoji: str = Field(min_length=1, max_length=16)
+
+
+class ReactionSummary(BaseModel):
+    emoji: str
+    count: int
+    reacted_by_me: bool
+    users: list[UserBrief]
+
+
+class CommentCreate(BaseModel):
+    content: str = Field(min_length=1, max_length=1000)
+
+
+class CommentOut(BaseModel):
+    id: int
+    update_id: int
+    author: UserBrief
+    content: str
+    created_at: datetime
+
+
+class PraiseCreate(BaseModel):
+    to_user_id: int
+    event_id: int | None = None
+    update_id: int | None = None
+    badge: str = Field(default="Team Anchor", max_length=48)
+    message: str = Field(min_length=2, max_length=800)
+
+
+class PraiseOut(BaseModel):
+    id: int
+    event_id: int | None = None
+    event_title: str | None = None
+    update_id: int | None = None
+    from_user: UserBrief
+    to_user: UserBrief
+    badge: str
+    message: str
+    created_at: datetime
+
+
+class ProgressUpdateOut(BaseModel):
+    id: int
+    event_id: int
+    event_title: str
+    event_type: str
+    author: UserBrief
+    category: str
+    status_tag: str
+    content: str
+    link_url: str
+    pinned: bool
+    created_at: datetime
+    reactions: list[ReactionSummary] = Field(default_factory=list)
+    comments: list[CommentOut] = Field(default_factory=list)
+    praises: list[PraiseOut] = Field(default_factory=list)
+
+
+class ReminderCreate(BaseModel):
+    event_id: int | None = None
+    deliverable_id: int | None = None
+    assignee_id: int | None = None
+    title: str = Field(min_length=2, max_length=180)
+    message: str = Field(default="", max_length=1000)
+    due_at: datetime
+    priority: PriorityLevel = "medium"
+    kind: ReminderKind = "reminder"
+
+
+class ReminderPatch(BaseModel):
+    title: str | None = Field(default=None, min_length=2, max_length=180)
+    message: str | None = Field(default=None, max_length=1000)
+    due_at: datetime | None = None
+    priority: PriorityLevel | None = None
+    status: ReminderStatus | None = None
+    snooze_minutes: int | None = Field(default=None, ge=15, le=10080)
+    post_update: bool = False
+
+
+class ReminderOut(BaseModel):
+    id: int
+    event_id: int | None = None
+    event_title: str | None = None
+    deliverable_id: int | None = None
+    assignee: UserBrief | None = None
+    created_by: UserBrief | None = None
+    title: str
+    message: str
+    due_at: datetime
+    priority: str
+    status: str
+    kind: str
+    is_overdue: bool = False
+    is_due_soon: bool = False
+    snoozed_until: datetime | None = None
+    completed_at: datetime | None = None
+    created_at: datetime
+
+
+class LeaderboardRow(BaseModel):
+    user: UserBrief
+    updates_count: int
+    deliverables_done: int
+    reactions_received: int
+    praise_received: int
+    praise_given: int
+    score: int
+    last_active_at: datetime | None = None
+    needs_checkin: bool = False
+
+
+class DashboardOverview(BaseModel):
+    active_events_count: int
+    overall_readiness_pct: int
+    updates_this_week: int
+    total_updates: int
+    open_reminders_count: int
+    overdue_reminders_count: int
+    praise_count: int
+    upcoming_events: list[EventSummary]
+    due_soon_deliverables: list[DeliverableOut]
+    recent_updates: list[ProgressUpdateOut]
+    recent_praises: list[PraiseOut]
+    pending_reminders: list[ReminderOut]
+    category_readiness: list[CategoryStat]
+    leaderboard: list[LeaderboardRow]
+
+
+class SmartReminderResult(BaseModel):
+    created_count: int
+    created_reminders: list[ReminderOut]
+
+
+class DigestResponse(BaseModel):
+    event_id: int | None = None
+    title: str
+    markdown: str
+    plain_text: str
