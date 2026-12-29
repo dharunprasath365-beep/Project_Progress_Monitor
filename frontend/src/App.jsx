@@ -3,12 +3,14 @@ import { AuthProvider, useAuth } from './lib/auth'
 import { ToastProvider } from './components/Toast'
 import Layout from './components/Layout'
 import AuthPage from './pages/AuthPage'
+import OAuthCallbackPage from './pages/OAuthCallbackPage'
 import OverviewPage from './pages/OverviewPage'
 import FeedPage from './pages/FeedPage'
 import EventsPage from './pages/EventsPage'
 import EventDetailPage from './pages/EventDetailPage'
 import RemindersPage from './pages/RemindersPage'
 import PraisePage from './pages/PraisePage'
+import TeamPage from './pages/TeamPage'
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth()
@@ -47,6 +49,7 @@ export default function App() {
                 </PublicOnly>
               }
             />
+            <Route path="/auth/callback" element={<OAuthCallbackPage />} />
             <Route
               element={
                 <ProtectedRoute>
@@ -60,6 +63,7 @@ export default function App() {
               <Route path="/events/:id" element={<EventDetailPage />} />
               <Route path="/reminders" element={<RemindersPage />} />
               <Route path="/praise" element={<PraisePage />} />
+              <Route path="/team" element={<TeamPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

@@ -165,3 +165,31 @@ export function toLocalDateTimeInput(iso) {
   const pad = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
+
+function toGCalStamp(date) {
+  return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
+}
+
+export function buildGoogleCalendarUrl({ title, startIso, description = '', location = '' }) {
+  const start = startIso ? new Date(startIso) : new Date(Date.now() + 864e5)
+  const end = new Date(start.getTime() + 60 * 60 * 1000)
+  const qs = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: title || 'HackPulse Deadline',
+    dates: `${toGCalStamp(start)}/${toGCalStamp(end)}`,
+    details: description,
+  })
+  if (location) qs.set('location', location)
+  return `https://calendar.google.com/calendar/render?${qs.toString()}`
+}
+
+export function buildGmailComposeUrl({ to = '', subject = '', body = '' }) {
+  const qs = new URLSearchParams({
+    view: 'cm',
+    fs: '1',
+    to,
+    su: subject,
+    body,
+  })
+  return `https://mail.google.com/mail/?${qs.toString()}`
+}

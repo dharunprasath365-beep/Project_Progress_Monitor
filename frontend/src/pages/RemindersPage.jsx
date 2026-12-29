@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   AlertTriangle,
   BellRing,
+  CalendarPlus,
   CheckCircle2,
   Clock,
   Plus,
@@ -9,7 +10,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { api } from '../lib/api'
-import { PRIORITIES, formatCountdown, formatDateTime } from '../lib/constants'
+import { PRIORITIES, buildGoogleCalendarUrl, formatCountdown, formatDateTime } from '../lib/constants'
 import { useToast } from '../components/Toast'
 import Avatar from '../components/Avatar'
 import ReminderModal from '../components/ReminderModal'
@@ -247,6 +248,19 @@ export default function RemindersPage() {
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   {r.status !== 'done' && (
                     <>
+                      <a
+                        href={buildGoogleCalendarUrl({
+                          title: r.title,
+                          startIso: r.snoozed_until || r.due_at,
+                          description: r.message || `Reminder from HackPulse${r.event_title ? ` (${r.event_title})` : ''}`,
+                        })}
+                        target="_blank"
+                        rel="noreferrer"
+                        title="Add to Google Calendar"
+                        className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 transition"
+                      >
+                        <CalendarPlus className="h-3.5 w-3.5" />
+                      </a>
                       <button
                         onClick={() => handleSnooze(r, 120)}
                         className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"

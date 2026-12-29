@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { getInitials } from '../lib/constants'
 
 const SIZES = {
@@ -9,11 +10,27 @@ const SIZES = {
 }
 
 export default function Avatar({ user, size = 'md', className = '' }) {
+  const [imgFailed, setImgFailed] = useState(false)
   const color = user?.avatar_color || '#4F46E5'
   const sizeClass = SIZES[size] || SIZES.md
+  const title = user ? `${user.name}${user.role_title ? ` · ${user.role_title}` : ''}` : ''
+
+  if (user?.avatar_url && !imgFailed) {
+    return (
+      <img
+        src={user.avatar_url}
+        alt={user.name || 'Teammate'}
+        title={title}
+        onError={() => setImgFailed(true)}
+        className={`inline-block shrink-0 rounded-full object-cover ring-2 ring-white bg-slate-200 select-none ${sizeClass} ${className}`}
+        referrerPolicy="no-referrer"
+      />
+    )
+  }
+
   return (
     <div
-      title={user ? `${user.name} · ${user.role_title || ''}` : ''}
+      title={title}
       style={{ backgroundColor: color }}
       className={`inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white ring-2 ring-white select-none ${sizeClass} ${className}`}
     >

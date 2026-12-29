@@ -23,5 +23,17 @@ services:
       # Optional: restrict to your own Vercel preview pattern, e.g. ^https://hackpulse-.*\.vercel\.app$
       - key: CORS_ORIGIN_REGEX
         value: ""
+      - key: FRONTEND_URL
+        sync: false
+      - key: BACKEND_PUBLIC_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
       - key: SEED_DEMO_DATA
         value: "true"

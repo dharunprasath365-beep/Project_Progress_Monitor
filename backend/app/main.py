@@ -53,6 +53,7 @@ from app.schemas import (
 )
 from app.seed import seed_if_empty
 from app.services import (
+    apply_invite_if_valid,
     build_digest,
     build_event_summary,
     build_overview,
@@ -66,6 +67,8 @@ from app.services import (
     update_to_out,
     user_to_brief,
 )
+from app.oauth import router as oauth_router
+from app.integrations import router as integrations_router
 
 AVATAR_PALETTE = [
     "#4F46E5",
@@ -107,6 +110,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(oauth_router)
+app.include_router(integrations_router)
 
 
 # ---------------------------------------------------------------------------
@@ -158,6 +164,8 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
         avatar_color=color,
     )
     db.add(user)
+    db.flush()
+    apply_invite_if_valid(db, payload.invite_code, user)
     db.commit()
     db.refresh(user)
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Generator
 from datetime import datetime, timezone
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import get_settings
@@ -62,8 +62,38 @@ def get_db() -> Generator[Session, None, None]:
         db.close()
 
 
+def ensure_schema_migrations() -> None:
+    """Safely add newly introduced columns on existing Neon PostgreSQL or SQLite tables."""
+    inspector = inspect(engine)
+    if not inspector.has_table("users"):
+        return
+
+    existing_cols = {col["name"] for col in inspector.get_columns("users")}
+    column_defs = [
+        ("avatar_url", "VARCHAR(500) NOT NULL DEFAULT ''"),
+        ("auth_provider", "VARCHAR(32) NOT NULL DEFAULT 'email'"),
+        ("google_id", "VARCHAR(120)"),
+        ("github_id", "VARCHAR(120)"),
+        ("github_username", "VARCHAR(100) NOT NULL DEFAULT ''"),
+        ("github_token_encrypted", "TEXT"),
+    ]
+    with engine.begin() as conn:
+        for col_name, col_type in column_defs:
+            if col_name not in existing_cols:
+                conn.execute(text(f"ALTER TABLE users ADD COLUMN {col_name} {col_type}"))
+        # Unique indexes for OAuth IDs (safe on both PostgreSQL & SQLite)
+        for idx_name, col_name in [
+            ("ix_users_google_id", "google_id"),
+            ("ix_users_github_id", "github_id"),
+        ]:
+            conn.execute(
+                text(f"CREATE UNIQUE INDEX IF NOT EXISTS {idx_name} ON users ({col_name})")
+            )
+
+
 def init_schema() -> None:
     # Import models so metadata includes all tables.
     from app import models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
+    ensure_schema_migrations()

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
@@ -15,6 +17,7 @@ from app.models import (
     ProgressUpdate,
     Reaction,
     Reminder,
+    TeamInvite,
     UpdateComment,
     User,
 )
@@ -26,6 +29,10 @@ from app.schemas import (
     DigestResponse,
     EventMemberOut,
     EventSummary,
+    GitHubCommitOut,
+    GitHubContributorOut,
+    GitHubRepoSyncOut,
+    InviteOut,
     LeaderboardRow,
     PraiseOut,
     ProgressUpdateOut,
@@ -73,8 +80,183 @@ def user_to_brief(user: User | None) -> UserBrief | None:
         email=user.email,
         role_title=user.role_title,
         avatar_color=user.avatar_color,
+        avatar_url=user.avatar_url or "",
+        auth_provider=user.auth_provider or "email",
+        google_connected=bool(user.google_id),
+        github_connected=bool(user.github_id),
+        github_username=user.github_username or "",
         bio=user.bio,
         created_at=ensure_utc(user.created_at),
+    )
+
+
+def invite_to_out(inv: TeamInvite, frontend_url: str, now: datetime | None = None) -> InviteOut:
+    ref = now or utcnow()
+    expires = ensure_utc(inv.expires_at) or ref
+    base = frontend_url.rstrip("/")
+    return InviteOut(
+        id=inv.id,
+        code=inv.code,
+        invite_url=f"{base}/auth?invite={inv.code}",
+        event_id=inv.event_id,
+        event_title=inv.event.title if inv.event else None,
+        email=inv.email or "",
+        role_suggestion=inv.role_suggestion,
+        created_by=user_to_brief(inv.created_by),
+        used_by=user_to_brief(inv.used_by),
+        expires_at=expires,
+        created_at=ensure_utc(inv.created_at) or ref,
+        is_used=inv.used_by_id is not None,
+        is_expired=inv.used_by_id is None and expires < ref,
+    )
+
+
+def apply_invite_if_valid(db: Session, code: str | None, user: User) -> Event | None:
+    """Redeem a valid invite code and auto-enroll the user into its event if specified."""
+    if not code:
+        return None
+    inv = db.scalar(select(TeamInvite).where(TeamInvite.code == code.strip()))
+    if not inv:
+        return None
+    expires = ensure_utc(inv.expires_at)
+    if inv.used_by_id is not None or (expires and expires < utcnow()):
+        return None
+    inv.used_by_id = user.id
+    if inv.event_id:
+        existing = db.scalar(
+            select(EventMember).where(
+                EventMember.event_id == inv.event_id,
+                EventMember.user_id == user.id,
+            )
+        )
+        if not existing:
+            db.add(
+                EventMember(
+                    event_id=inv.event_id,
+                    user_id=user.id,
+                    event_role=inv.role_suggestion or "Builder",
+                )
+            )
+        return db.get(Event, inv.event_id)
+    return None
+
+
+GITHUB_REPO_RE = re.compile(
+    r"github\.com[:/](?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+?)(?:\.git)?(?:/|$|\?|#)"
+)
+
+
+def parse_github_repo(url: str) -> tuple[str, str] | None:
+    if not url:
+        return None
+    m = GITHUB_REPO_RE.search(url.strip())
+    if not m:
+        return None
+    return m.group("owner"), m.group("repo")
+
+
+def fetch_github_repo_sync(
+    db: Session,
+    event: Event,
+    github_token: str | None,
+) -> GitHubRepoSyncOut:
+    parsed = parse_github_repo(event.repo_url)
+    if not parsed:
+        return GitHubRepoSyncOut(
+            owner="",
+            repo="",
+            repo_url=event.repo_url,
+            authenticated=bool(github_token),
+            error="No valid GitHub repository URL set on this event.",
+        )
+    owner, repo = parsed
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "HackPulse-App",
+    }
+    if github_token:
+        headers["Authorization"] = f"Bearer {github_token}"
+
+    all_users = list(db.scalars(select(User)).all())
+    by_github = {u.github_username.lower(): u for u in all_users if u.github_username}
+    event_member_ids = set(
+        db.scalars(select(EventMember.user_id).where(EventMember.event_id == event.id)).all()
+    )
+
+    contributors: list[GitHubContributorOut] = []
+    commits: list[GitHubCommitOut] = []
+    error_msg: str | None = None
+
+    try:
+        with httpx.Client(timeout=10.0) as client:
+            c_res = client.get(
+                f"https://api.github.com/repos/{owner}/{repo}/contributors",
+                params={"per_page": 20},
+                headers=headers,
+            )
+            if c_res.status_code == 200:
+                for item in c_res.json():
+                    login = item.get("login", "")
+                    matched = by_github.get(login.lower())
+                    contributors.append(
+                        GitHubContributorOut(
+                            login=login,
+                            avatar_url=item.get("avatar_url") or "",
+                            html_url=item.get("html_url") or "",
+                            contributions=int(item.get("contributions") or 0),
+                            matched_user=user_to_brief(matched),
+                            in_event=bool(matched and matched.id in event_member_ids),
+                        )
+                    )
+            elif c_res.status_code == 404:
+                error_msg = (
+                    "Repository not found or is private. Connect your GitHub account on Team & Integrations for private repos."
+                )
+            elif c_res.status_code == 403:
+                error_msg = "GitHub API rate limit reached. Connect your GitHub account for higher limits."
+
+            if not error_msg:
+                cm_res = client.get(
+                    f"https://api.github.com/repos/{owner}/{repo}/commits",
+                    params={"per_page": 10},
+                    headers=headers,
+                )
+                if cm_res.status_code == 200:
+                    for item in cm_res.json():
+                        sha = item.get("sha") or ""
+                        commit_obj = item.get("commit") or {}
+                        author_meta = commit_obj.get("author") or {}
+                        gh_author = item.get("author") or {}
+                        raw_date = author_meta.get("date")
+                        parsed_date = None
+                        if raw_date:
+                            try:
+                                parsed_date = datetime.fromisoformat(raw_date.replace("Z", "+00:00"))
+                            except ValueError:
+                                parsed_date = None
+                        commits.append(
+                            GitHubCommitOut(
+                                sha=sha,
+                                short_sha=sha[:7],
+                                message=(commit_obj.get("message") or "").splitlines()[0][:200],
+                                author_name=author_meta.get("name") or gh_author.get("login") or "Unknown",
+                                author_login=gh_author.get("login") or "",
+                                author_avatar=gh_author.get("avatar_url") or "",
+                                date=parsed_date,
+                                html_url=item.get("html_url") or "",
+                            )
+                        )
+    except httpx.HTTPError as exc:
+        error_msg = f"Could not reach GitHub API: {exc}"
+
+    return GitHubRepoSyncOut(
+        owner=owner,
+        repo=repo,
+        repo_url=event.repo_url,
+        authenticated=bool(github_token),
+        contributors=contributors,
+        commits=commits,
+        error=error_msg,
     )
 
 

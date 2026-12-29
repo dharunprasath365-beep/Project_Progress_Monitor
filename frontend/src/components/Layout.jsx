@@ -10,6 +10,7 @@ import {
   Menu,
   Share2,
   Trophy,
+  Users,
   X,
   Zap,
 } from 'lucide-react'
@@ -24,6 +25,7 @@ const NAV_ITEMS = [
   { to: '/events', label: 'Events & Tracks', icon: Trophy },
   { to: '/reminders', label: 'Reminders', icon: Bell, showBadge: true },
   { to: '/praise', label: 'Praise & Board', icon: Award },
+  { to: '/team', label: 'Team & Connect', icon: Users },
 ]
 
 export default function Layout() {

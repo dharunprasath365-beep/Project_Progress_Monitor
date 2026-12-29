@@ -25,6 +25,12 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role_title: Mapped[str] = mapped_column(String(100), default="Team Member", nullable=False)
     avatar_color: Mapped[str] = mapped_column(String(16), default="#4F46E5", nullable=False)
+    avatar_url: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    auth_provider: Mapped[str] = mapped_column(String(32), default="email", nullable=False)
+    google_id: Mapped[str | None] = mapped_column(String(120), unique=True, index=True, nullable=True)
+    github_id: Mapped[str | None] = mapped_column(String(120), unique=True, index=True, nullable=True)
+    github_username: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    github_token_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     bio: Mapped[str] = mapped_column(String(240), default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
@@ -185,3 +191,21 @@ class Reminder(Base):
     deliverable: Mapped[Deliverable | None] = relationship()
     assignee: Mapped[User | None] = relationship(foreign_keys=[assignee_id])
     created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+
+
+class TeamInvite(Base):
+    __tablename__ = "team_invites"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    code: Mapped[str] = mapped_column(String(48), unique=True, index=True, nullable=False)
+    event_id: Mapped[int | None] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), nullable=True, index=True)
+    email: Mapped[str] = mapped_column(String(180), default="", nullable=False)
+    role_suggestion: Mapped[str] = mapped_column(String(60), default="Builder", nullable=False)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    used_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    event: Mapped[Event | None] = relationship()
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    used_by: Mapped[User | None] = relationship(foreign_keys=[used_by_id])

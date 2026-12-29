@@ -4,12 +4,15 @@ import {
   ArrowLeft,
   Award,
   BellRing,
+  CalendarPlus,
   CheckCircle2,
   Circle,
   Clock,
   Edit3,
   ExternalLink,
+  GitCommitHorizontal,
   Plus,
+  RefreshCw,
   Share2,
   Trash2,
   UserPlus,
@@ -19,12 +22,14 @@ import {
   CATEGORIES,
   EVENT_TYPES,
   PRIORITIES,
+  buildGoogleCalendarUrl,
   formatCountdown,
   formatDateTime,
   formatRelativeTime,
 } from '../lib/constants'
 import { useToast } from '../components/Toast'
 import Avatar from '../components/Avatar'
+import { GitHubIcon } from '../components/OAuthButtons'
 import UpdateComposer from '../components/UpdateComposer'
 import UpdateCard from '../components/UpdateCard'
 import PraiseModal from '../components/PraiseModal'
@@ -37,6 +42,7 @@ const TABS = [
   { key: 'deliverables', label: 'Deliverables Checklist' },
   { key: 'reminders', label: 'Reminders & Nudges' },
   { key: 'team', label: 'Team & Praise' },
+  { key: 'github', label: 'GitHub Sync' },
 ]
 
 export default function EventDetailPage() {
@@ -57,6 +63,9 @@ export default function EventDetailPage() {
   const [digestOpen, setDigestOpen] = useState(false)
   const [praiseCtx, setPraiseCtx] = useState({ open: false })
   const [remCtx, setRemCtx] = useState({ open: false })
+  const [ghData, setGhData] = useState(null)
+  const [ghLoading, setGhLoading] = useState(false)
+  const [importingSha, setImportingSha] = useState('')
 
   // Quick add deliverable form
   const [newDeliv, setNewDeliv] = useState({
@@ -232,6 +241,21 @@ export default function EventDetailPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {event.submission_deadline && (
+              <a
+                href={buildGoogleCalendarUrl({
+                  title: `${event.title} — Submission Deadline`,
+                  startIso: event.submission_deadline,
+                  description: event.description || `Tracked on HackPulse (${event.event_type})`,
+                  location: event.venue || '',
+                })}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <CalendarPlus className="h-3.5 w-3.5 text-emerald-600" /> Calendar
+              </a>
+            )}
             <button
               onClick={() => setRemCtx({ open: true, defaults: { eventId: event.id, kind: 'reminder' } })}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
@@ -669,6 +693,193 @@ export default function EventDetailPage() {
               ))
             )}
           </div>
+        </div>
+      )}
+
+      {/* GitHub Sync tab */}
+      {tab === 'github' && (
+        <div className="space-y-4">
+          <div className="card-surface rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white">
+                <GitHubIcon className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-slate-900">GitHub Repository Sync</div>
+                <div className="text-xs text-slate-500 truncate">
+                  {event.repo_url || 'No GitHub repo URL set — click Edit to add one.'}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <Link
+                to="/team"
+                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Link GitHub Account
+              </Link>
+              <button
+                onClick={async () => {
+                  setGhLoading(true)
+                  try {
+                    const res = await api.githubSync(event.id)
+                    setGhData(res)
+                  } catch (err) {
+                    toast.error(err.message)
+                  } finally {
+                    setGhLoading(false)
+                  }
+                }}
+                disabled={ghLoading || !event.repo_url}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${ghLoading ? 'animate-spin' : ''}`} />
+                {ghLoading ? 'Syncing...' : 'Sync from GitHub'}
+              </button>
+            </div>
+          </div>
+
+          {ghData?.error && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+              {ghData.error}
+            </div>
+          )}
+
+          {ghData && !ghData.error && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <div className="lg:col-span-5 card-surface rounded-2xl p-5 space-y-3">
+                <h3 className="font-display text-sm font-bold text-slate-900">
+                  Contributors ({ghData.contributors.length})
+                </h3>
+                {ghData.contributors.length === 0 ? (
+                  <p className="text-xs text-slate-500">No contributors returned yet.</p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {ghData.contributors.map((c) => (
+                      <div key={c.login} className="flex items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <img
+                            src={c.avatar_url}
+                            alt={c.login}
+                            className="h-8 w-8 rounded-full bg-slate-100 shrink-0"
+                            referrerPolicy="no-referrer"
+                          />
+                          <div className="min-w-0">
+                            <a
+                              href={c.html_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-xs font-semibold text-slate-900 hover:text-indigo-600 truncate block"
+                            >
+                              @{c.login}
+                            </a>
+                            <div className="text-[11px] text-slate-500">
+                              {c.contributions} commits
+                              {c.matched_user ? ` · ${c.matched_user.name}` : ''}
+                            </div>
+                          </div>
+                        </div>
+                        {c.matched_user ? (
+                          c.in_event ? (
+                            <span className="rounded-full bg-emerald-50 text-emerald-700 px-2 py-0.5 text-[10px] font-semibold">
+                              In team
+                            </span>
+                          ) : (
+                            <button
+                              onClick={async () => {
+                                await api.addMember(event.id, { user_id: c.matched_user.id, event_role: 'Builder' })
+                                toast.success(`Added ${c.matched_user.name} to track!`)
+                                loadAll()
+                                setGhData((prev) => ({
+                                  ...prev,
+                                  contributors: prev.contributors.map((x) =>
+                                    x.login === c.login ? { ...x, in_event: true } : x
+                                  ),
+                                }))
+                              }}
+                              className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700 cursor-pointer"
+                            >
+                              Add
+                            </button>
+                          )
+                        ) : (
+                          <Link
+                            to="/team"
+                            className="rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+                          >
+                            Invite
+                          </Link>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="lg:col-span-7 card-surface rounded-2xl p-5 space-y-3">
+                <h3 className="font-display text-sm font-bold text-slate-900">
+                  Recent Commits ({ghData.commits.length})
+                </h3>
+                {ghData.commits.length === 0 ? (
+                  <p className="text-xs text-slate-500">No commits found.</p>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {ghData.commits.map((cm) => (
+                      <div key={cm.sha} className="py-2.5 flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <GitCommitHorizontal className="h-3.5 w-3.5 text-indigo-500 shrink-0" />
+                            <a
+                              href={cm.html_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-xs font-semibold text-slate-900 hover:text-indigo-600 truncate"
+                            >
+                              {cm.message}
+                            </a>
+                          </div>
+                          <div className="mt-1 pl-5 text-[11px] text-slate-500">
+                            <span className="font-mono">{cm.short_sha}</span> · {cm.author_name}
+                            {cm.date ? ` · ${formatRelativeTime(cm.date)}` : ''}
+                          </div>
+                        </div>
+                        <button
+                          disabled={importingSha === cm.sha}
+                          onClick={async () => {
+                            setImportingSha(cm.sha)
+                            try {
+                              await api.importGitHubCommit(event.id, {
+                                sha: cm.sha,
+                                message: cm.message,
+                                html_url: cm.html_url,
+                                author_name: cm.author_name,
+                              })
+                              toast.success(`Posted commit ${cm.short_sha} to Progress Feed!`)
+                              loadAll()
+                            } catch (err) {
+                              toast.error(err.message)
+                            } finally {
+                              setImportingSha('')
+                            }
+                          }}
+                          className="shrink-0 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 cursor-pointer"
+                        >
+                          {importingSha === cm.sha ? 'Posting...' : 'Post to Feed'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {!ghData && !ghLoading && (
+            <div className="card-surface rounded-2xl py-12 text-center text-xs text-slate-500">
+              Click <strong>Sync from GitHub</strong> above to pull contributors and recent commits (works immediately for public repos; link GitHub on Team &amp; Connect for private repos).
+            </div>
+          )}
         </div>
       )}
 

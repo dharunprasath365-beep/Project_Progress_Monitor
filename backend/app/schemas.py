@@ -33,8 +33,87 @@ class UserBrief(BaseModel):
     email: str
     role_title: str
     avatar_color: str
+    avatar_url: str = ""
+    auth_provider: str = "email"
+    google_connected: bool = False
+    github_connected: bool = False
+    github_username: str = ""
     bio: str = ""
     created_at: datetime | None = None
+
+
+class OAuthProviderStatus(BaseModel):
+    enabled: bool
+    label: str
+
+
+class OAuthProvidersOut(BaseModel):
+    google: OAuthProviderStatus
+    github: OAuthProviderStatus
+
+
+class OAuthLinkStartOut(BaseModel):
+    auth_url: str
+
+
+class InviteCreate(BaseModel):
+    event_id: int | None = None
+    email: str = Field(default="", max_length=180)
+    role_suggestion: str = Field(default="Builder", max_length=60)
+    expires_days: int = Field(default=7, ge=1, le=30)
+
+
+class InviteOut(BaseModel):
+    id: int
+    code: str
+    invite_url: str
+    event_id: int | None = None
+    event_title: str | None = None
+    email: str = ""
+    role_suggestion: str
+    created_by: UserBrief | None = None
+    used_by: UserBrief | None = None
+    expires_at: datetime
+    created_at: datetime
+    is_used: bool = False
+    is_expired: bool = False
+
+
+class GitHubContributorOut(BaseModel):
+    login: str
+    avatar_url: str = ""
+    html_url: str = ""
+    contributions: int = 0
+    matched_user: UserBrief | None = None
+    in_event: bool = False
+
+
+class GitHubCommitOut(BaseModel):
+    sha: str
+    short_sha: str
+    message: str
+    author_name: str
+    author_login: str = ""
+    author_avatar: str = ""
+    date: datetime | None = None
+    html_url: str
+
+
+class GitHubRepoSyncOut(BaseModel):
+    owner: str
+    repo: str
+    repo_url: str
+    authenticated: bool
+    contributors: list[GitHubContributorOut] = Field(default_factory=list)
+    commits: list[GitHubCommitOut] = Field(default_factory=list)
+    error: str | None = None
+
+
+class GitHubImportCommitRequest(BaseModel):
+    sha: str
+    message: str = Field(min_length=2, max_length=1500)
+    html_url: str = Field(default="", max_length=400)
+    author_name: str = Field(default="", max_length=120)
 
 
 class RegisterRequest(BaseModel):
@@ -43,6 +122,7 @@ class RegisterRequest(BaseModel):
     password: str = Field(min_length=6, max_length=128)
     role_title: str = Field(default="Team Member", max_length=100)
     avatar_color: str | None = Field(default=None, max_length=16)
+    invite_code: str | None = Field(default=None, max_length=64)
 
 
 class LoginRequest(BaseModel):

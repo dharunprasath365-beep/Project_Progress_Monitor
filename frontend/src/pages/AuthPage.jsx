@@ -1,16 +1,20 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { ArrowRight, Award, BellRing, CheckCircle2, Flame, Zap } from 'lucide-react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { ArrowRight, Award, BellRing, CheckCircle2, Flame, Users, Zap } from 'lucide-react'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useToast } from '../components/Toast'
 import Avatar from '../components/Avatar'
+import OAuthButtons from '../components/OAuthButtons'
 
 export default function AuthPage() {
   const { login, register, dbInfo } = useAuth()
   const toast = useToast()
   const navigate = useNavigate()
-  const [mode, setMode] = useState('login')
+  const [searchParams] = useSearchParams()
+  const inviteCode = searchParams.get('invite') || ''
+  const [inviteInfo, setInviteInfo] = useState(null)
+  const [mode, setMode] = useState(inviteCode ? 'register' : 'login')
   const [demos, setDemos] = useState([])
   const [name, setName] = useState('')
   const [roleTitle, setRoleTitle] = useState('')
@@ -22,6 +26,20 @@ export default function AuthPage() {
     api.demoAccounts().then(setDemos).catch(() => {})
   }, [])
 
+  useEffect(() => {
+    if (!inviteCode) return
+    api
+      .previewInvite(inviteCode)
+      .then((info) => {
+        setInviteInfo(info)
+        if (info.email) setEmail(info.email)
+        if (info.role_suggestion) setRoleTitle(info.role_suggestion)
+      })
+      .catch((err) => {
+        toast.error(err.message)
+      })
+  }, [inviteCode, toast])
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     setBusy(true)
@@ -30,8 +48,18 @@ export default function AuthPage() {
         await login(email, password)
         toast.success('Welcome back!')
       } else {
-        await register({ name, email, password, role_title: roleTitle || 'Team Member' })
-        toast.success('Account created — let’s ship!')
+        await register({
+          name,
+          email,
+          password,
+          role_title: roleTitle || 'Team Member',
+          invite_code: inviteCode || null,
+        })
+        toast.success(
+          inviteInfo?.event_title
+            ? `Joined ${inviteInfo.event_title}!`
+            : 'Account created — let’s ship!'
+        )
       }
       navigate('/')
     } catch (err) {
@@ -127,12 +155,43 @@ export default function AuthPage() {
           </h2>
           <p className="mt-1.5 text-sm text-slate-500">
             {mode === 'login'
-              ? 'Jump in with your email or test one of the seeded team roles below.'
+              ? 'Continue with Google, GitHub, email, or one of the demo team roles below.'
               : 'Join the workspace to post updates, praise teammates, and track deliverables.'}
           </p>
 
+          {inviteInfo && (
+            <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-xs text-indigo-900">
+              <Users className="h-4 w-4 shrink-0 text-indigo-600 mt-0.5" />
+              <div>
+                <strong>{inviteInfo.invited_by}</strong> invited you
+                {inviteInfo.event_title ? (
+                  <>
+                    {' '}
+                    to join <strong>{inviteInfo.event_title}</strong>
+                  </>
+                ) : (
+                  ' to HackPulse'
+                )}{' '}
+                as <strong>{inviteInfo.role_suggestion}</strong>.
+              </div>
+            </div>
+          )}
+
+          {/* Google & GitHub OAuth */}
+          <div className="mt-5">
+            <OAuthButtons inviteCode={inviteCode || null} />
+          </div>
+
+          <div className="my-5 flex items-center gap-3">
+            <div className="h-px flex-1 bg-slate-200" />
+            <span className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+              or with email
+            </span>
+            <div className="h-px flex-1 bg-slate-200" />
+          </div>
+
           {/* Toggle tabs */}
-          <div className="mt-6 grid grid-cols-2 rounded-xl bg-slate-200/60 p-1">
+          <div className="grid grid-cols-2 rounded-xl bg-slate-200/60 p-1">
             <button
               type="button"
               onClick={() => setMode('login')}

@@ -48,9 +48,23 @@ export async function apiRequest(path, { method = 'GET', body, token } = {}) {
   return data
 }
 
+export const apiBaseUrl = API_BASE
+
 export const api = {
   health: () => apiRequest('/api/health'),
   demoAccounts: () => apiRequest('/api/demo-accounts'),
+  oauthProviders: () => apiRequest('/api/auth/oauth/providers'),
+  oauthLoginUrl: (provider, inviteCode) => {
+    const qs = new URLSearchParams({ frontend_url: window.location.origin })
+    if (inviteCode) qs.set('invite_code', inviteCode)
+    return `${API_BASE}/api/auth/oauth/${provider}/login?${qs.toString()}`
+  },
+  oauthLinkUrl: (provider) => {
+    const qs = new URLSearchParams({ frontend_url: window.location.origin })
+    return apiRequest(`/api/auth/oauth/${provider}/link-url?${qs.toString()}`, { method: 'POST' })
+  },
+  disconnectOAuth: (provider) =>
+    apiRequest(`/api/auth/oauth/${provider}`, { method: 'DELETE' }),
   login: (email, password) =>
     apiRequest('/api/auth/login', { method: 'POST', body: { email, password } }),
   register: (payload) =>
@@ -161,4 +175,18 @@ export const api = {
       window.dispatchEvent(new Event('hackpulse:reminders-changed'))
       return res
     }),
+
+  invites: (eventId) =>
+    apiRequest(eventId ? `/api/invites?event_id=${eventId}` : '/api/invites'),
+  createInvite: (payload) =>
+    apiRequest('/api/invites', { method: 'POST', body: payload }),
+  deleteInvite: (id) =>
+    apiRequest(`/api/invites/${id}`, { method: 'DELETE' }),
+  previewInvite: (code) =>
+    apiRequest(`/api/invites/preview/${encodeURIComponent(code)}`),
+
+  githubSync: (eventId) =>
+    apiRequest(`/api/events/${eventId}/github`),
+  importGitHubCommit: (eventId, payload) =>
+    apiRequest(`/api/events/${eventId}/github/import-commit`, { method: 'POST', body: payload }),
 }

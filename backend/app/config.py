@@ -61,6 +61,12 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 60 * 24 * 7  # 7 days
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     cors_origin_regex: str | None = None
+    frontend_url: str = "http://localhost:5173"
+    backend_public_url: str = "http://127.0.0.1:8000"
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    github_client_id: str = ""
+    github_client_secret: str = ""
     seed_demo_data: bool = True
     environment: str = "development"
 
@@ -70,7 +76,19 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+        return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def primary_frontend_url(self) -> str:
+        return (self.frontend_url or self.cors_origin_list[0] or "http://localhost:5173").rstrip("/")
+
+    @property
+    def google_oauth_enabled(self) -> bool:
+        return bool(self.google_client_id.strip() and self.google_client_secret.strip())
+
+    @property
+    def github_oauth_enabled(self) -> bool:
+        return bool(self.github_client_id.strip() and self.github_client_secret.strip())
 
     @property
     def db_info(self) -> dict[str, str]:

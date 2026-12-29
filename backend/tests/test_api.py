@@ -228,3 +228,54 @@ def test_deliverable_completion_posts_update_and_smart_reminders(client: TestCli
     dig = client.get(f"/api/digest?event_id={event_id}", headers=headers)
     assert dig.status_code == 200
     assert "READINESS SNAPSHOT" in dig.json()["plain_text"]
+
+
+def test_oauth_providers_invite_flow_and_github_parser(client: TestClient):
+    from app.services import parse_github_repo
+    from app.auth import decrypt_secret, encrypt_secret
+
+    assert parse_github_repo("https://github.com/team-pulse/smart-campus-ai") == (
+        "team-pulse",
+        "smart-campus-ai",
+    )
+    assert parse_github_repo("https://github.com/org/repo.git") == ("org", "repo")
+    assert parse_github_repo("https://gitlab.com/org/repo") is None
+
+    cipher = encrypt_secret("gho_secret_token_123")
+    assert cipher != "gho_secret_token_123"
+    assert decrypt_secret(cipher) == "gho_secret_token_123"
+
+    prov = client.get("/api/auth/oauth/providers")
+    assert prov.status_code == 200
+    assert set(prov.json().keys()) == {"google", "github"}
+
+    # Invite link creation + preview + register auto-enrolls into event
+    maya_h = _auth_header(client, "maya@hackpulse.dev")
+    ev_id = client.get("/api/events", headers=maya_h).json()[0]["id"]
+
+    inv_res = client.post(
+        "/api/invites",
+        headers=maya_h,
+        json={"event_id": ev_id, "email": "newbie@team.dev", "role_suggestion": "Presenter"},
+    )
+    assert inv_res.status_code == 201
+    code = inv_res.json()["code"]
+
+    prev = client.get(f"/api/invites/preview/{code}")
+    assert prev.status_code == 200
+    assert prev.json()["role_suggestion"] == "Presenter"
+
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Nia Rao",
+            "email": "newbie@team.dev",
+            "password": "password123",
+            "role_title": "Presenter",
+            "invite_code": code,
+        },
+    )
+    assert reg.status_code == 201
+    ev_detail = client.get(f"/api/events/{ev_id}", headers=maya_h).json()
+    assert any(m["user"]["email"] == "newbie@team.dev" for m in ev_detail["members"])
+    assert client.get(f"/api/invites/preview/{code}").status_code == 410
