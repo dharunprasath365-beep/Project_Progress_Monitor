@@ -162,6 +162,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
         password_hash=hash_password(payload.password),
         role_title=payload.role_title.strip() or "Team Member",
         avatar_color=color,
+        bio=payload.bio.strip(),
     )
     db.add(user)
     db.flush()
@@ -201,6 +202,13 @@ def update_me(
         current_user.role_title = payload.role_title.strip() or "Team Member"
     if payload.avatar_color is not None:
         current_user.avatar_color = payload.avatar_color.strip()
+    if payload.avatar_url is not None:
+        url = payload.avatar_url.strip()
+        if url and not (url.startswith("https://") or url.startswith("http://")):
+            raise HTTPException(status_code=400, detail="Avatar URL must start with https:// or http://")
+        current_user.avatar_url = url
+    if payload.github_username is not None:
+        current_user.github_username = payload.github_username.strip().lstrip("@")
     if payload.bio is not None:
         current_user.bio = payload.bio.strip()
     db.commit()

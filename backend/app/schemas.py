@@ -122,6 +122,7 @@ class RegisterRequest(BaseModel):
     password: str = Field(min_length=6, max_length=128)
     role_title: str = Field(default="Team Member", max_length=100)
     avatar_color: str | None = Field(default=None, max_length=16)
+    bio: str = Field(default="", max_length=240)
     invite_code: str | None = Field(default=None, max_length=64)
 
 
@@ -134,6 +135,8 @@ class ProfileUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=100)
     role_title: str | None = Field(default=None, max_length=100)
     avatar_color: str | None = Field(default=None, max_length=16)
+    avatar_url: str | None = Field(default=None, max_length=500)
+    github_username: str | None = Field(default=None, max_length=100)
     bio: str | None = Field(default=None, max_length=240)
 
 

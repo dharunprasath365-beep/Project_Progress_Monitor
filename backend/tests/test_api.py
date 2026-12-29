@@ -279,3 +279,24 @@ def test_oauth_providers_invite_flow_and_github_parser(client: TestClient):
     ev_detail = client.get(f"/api/events/{ev_id}", headers=maya_h).json()
     assert any(m["user"]["email"] == "newbie@team.dev" for m in ev_detail["members"])
     assert client.get(f"/api/invites/preview/{code}").status_code == 410
+
+    # Profile update (bio, github_username, avatar_url, avatar_color)
+    nia_h = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+    updated = client.patch(
+        "/api/auth/me",
+        headers=nia_h,
+        json={
+            "name": "Nia Rao",
+            "role_title": "Design & Pitch Lead",
+            "bio": "Designing clean decks and demo flows.",
+            "github_username": "@niarao",
+            "avatar_color": "#0D9488",
+            "avatar_url": "https://example.com/nia.png",
+        },
+    )
+    assert updated.status_code == 200
+    body = updated.json()
+    assert body["role_title"] == "Design & Pitch Lead"
+    assert body["github_username"] == "niarao"
+    assert body["bio"] == "Designing clean decks and demo flows."
+    assert body["avatar_url"] == "https://example.com/nia.png"

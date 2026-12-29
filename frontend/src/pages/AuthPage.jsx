@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowRight, Award, BellRing, CheckCircle2, Flame, Users, Zap } from 'lucide-react'
+import { ArrowRight, Award, BellRing, CheckCircle2, Users, Zap } from 'lucide-react'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useToast } from '../components/Toast'
@@ -9,7 +9,7 @@ import OAuthButtons from '../components/OAuthButtons'
 import ThemeToggle from '../components/ThemeToggle'
 
 export default function AuthPage() {
-  const { login, register, dbInfo } = useAuth()
+  const { login, register } = useAuth()
   const toast = useToast()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -19,6 +19,7 @@ export default function AuthPage() {
   const [demos, setDemos] = useState([])
   const [name, setName] = useState('')
   const [roleTitle, setRoleTitle] = useState('')
+  const [bio, setBio] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -54,6 +55,7 @@ export default function AuthPage() {
           email,
           password,
           role_title: roleTitle || 'Team Member',
+          bio: bio.trim(),
           invite_code: inviteCode || null,
         })
         toast.success(
@@ -105,10 +107,6 @@ export default function AuthPage() {
         </div>
 
         <div className="relative z-10 max-w-xl my-auto py-12">
-          <div className="inline-flex items-center gap-2 rounded-full border border-indigo-400/30 bg-indigo-500/15 px-3 py-1 text-xs font-medium text-indigo-200 mb-6">
-            <Flame className="h-3.5 w-3.5 text-amber-400" />
-            Built with React + Vite · FastAPI · Neon PostgreSQL
-          </div>
           <h1 className="font-display text-4xl xl:text-5xl font-extrabold tracking-tight leading-[1.1]">
             Keep every PPT, build, API test &amp; deadline in sync.
           </h1>
@@ -136,8 +134,8 @@ export default function AuthPage() {
         </div>
 
         <div className="relative z-10 flex items-center justify-between text-xs text-slate-400">
-          <span>Active DB: {dbInfo ? dbInfo.label : 'Connecting...'}</span>
-          <span>Live Collaboration Workspace</span>
+          <span>HackPulse</span>
+          <span>Team Progress Workspace</span>
         </div>
       </div>
 
@@ -218,29 +216,44 @@ export default function AuthPage() {
 
           <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
             {mode === 'register' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Alex Kim"
-                    required
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/15"
-                  />
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+                    <input
+                      type="text"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Alex Kim"
+                      required
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/15"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Role</label>
+                    <input
+                      type="text"
+                      value={roleTitle}
+                      onChange={(e) => setRoleTitle(e.target.value)}
+                      placeholder="Full-stack / ML"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/15"
+                    />
+                  </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Role</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Short Bio <span className="font-normal text-slate-400">(optional)</span>
+                  </label>
                   <input
                     type="text"
-                    value={roleTitle}
-                    onChange={(e) => setRoleTitle(e.target.value)}
-                    placeholder="Full-stack / ML"
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/15"
+                    value={bio}
+                    onChange={(e) => setBio(e.target.value)}
+                    placeholder="What do you usually own on the team?"
+                    maxLength={240}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/15"
                   />
                 </div>
-              </div>
+              </>
             )}
 
             <div>

@@ -12,6 +12,7 @@ import EventDetailPage from './pages/EventDetailPage'
 import RemindersPage from './pages/RemindersPage'
 import PraisePage from './pages/PraisePage'
 import TeamPage from './pages/TeamPage'
+import ProfilePage from './pages/ProfilePage'
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth()
@@ -66,6 +67,7 @@ export default function App() {
                 <Route path="/reminders" element={<RemindersPage />} />
                 <Route path="/praise" element={<PraisePage />} />
                 <Route path="/team" element={<TeamPage />} />
+                <Route path="/profile" element={<ProfilePage />} />
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
