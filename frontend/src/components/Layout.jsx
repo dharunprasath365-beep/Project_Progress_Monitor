@@ -18,6 +18,7 @@ import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import Avatar from './Avatar'
 import DigestModal from './DigestModal'
+import ThemeToggle from './ThemeToggle'
 
 const NAV_ITEMS = [
   { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
@@ -142,6 +143,7 @@ export default function Layout() {
 
       {/* DB status & user footer */}
       <div className="p-3 border-t border-slate-100 space-y-2.5">
+        <ThemeToggle />
         {dbInfo && (
           <div className="flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2 text-[11px] text-slate-600">
             <Database
@@ -213,6 +215,7 @@ export default function Layout() {
             <span className="font-display text-base font-extrabold text-slate-900">HackPulse</span>
           </div>
           <div className="flex items-center gap-2">
+            <ThemeToggle compact />
             <button
               onClick={() => setDigestOpen(true)}
               className="rounded-lg p-2 text-slate-600 hover:bg-slate-100"

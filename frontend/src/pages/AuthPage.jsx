@@ -6,6 +6,7 @@ import { useAuth } from '../lib/auth'
 import { useToast } from '../components/Toast'
 import Avatar from '../components/Avatar'
 import OAuthButtons from '../components/OAuthButtons'
+import ThemeToggle from '../components/ThemeToggle'
 
 export default function AuthPage() {
   const { login, register, dbInfo } = useAuth()
@@ -141,7 +142,10 @@ export default function AuthPage() {
       </div>
 
       {/* Auth form panel */}
-      <div className="lg:col-span-6 xl:col-span-5 flex flex-col justify-center px-6 py-10 sm:px-12">
+      <div className="lg:col-span-6 xl:col-span-5 flex flex-col justify-center px-6 py-10 sm:px-12 relative">
+        <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
+          <ThemeToggle compact />
+        </div>
         <div className="w-full max-w-md mx-auto">
           <div className="flex lg:hidden items-center gap-2.5 mb-8">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white">

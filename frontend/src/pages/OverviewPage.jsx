@@ -29,6 +29,7 @@ import {
   formatRelativeTime,
 } from '../lib/constants'
 import { useToast } from '../components/Toast'
+import { useTheme } from '../lib/theme'
 import Avatar from '../components/Avatar'
 import UpdateComposer from '../components/UpdateComposer'
 import UpdateCard from '../components/UpdateCard'
@@ -37,6 +38,7 @@ import EventModal from '../components/EventModal'
 
 export default function OverviewPage() {
   const toast = useToast()
+  const { isDark } = useTheme()
   const [data, setData] = useState(null)
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(true)
@@ -388,18 +390,21 @@ export default function OverviewPage() {
               <div className="h-52 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={chartData} margin={{ top: 4, right: 8, left: -24, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
-                    <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748B' }} axisLine={false} tickLine={false} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} />
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDark ? '#263248' : '#E2E8F0'} />
+                    <XAxis dataKey="name" tick={{ fontSize: 10, fill: isDark ? '#94A3B8' : '#64748B' }} axisLine={false} tickLine={false} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: isDark ? '#94A3B8' : '#64748B' }} axisLine={false} tickLine={false} />
                     <Tooltip
+                      cursor={{ fill: isDark ? 'rgba(99, 102, 241, 0.08)' : 'rgba(15, 23, 42, 0.04)' }}
                       contentStyle={{
                         borderRadius: '12px',
-                        border: '1px solid #E2E8F0',
+                        border: isDark ? '1px solid #2A3750' : '1px solid #E2E8F0',
+                        backgroundColor: isDark ? '#0F172A' : '#FFFFFF',
+                        color: isDark ? '#F1F5F9' : '#0F172A',
                         fontSize: '12px',
                       }}
                     />
-                    <Bar dataKey="Done" stackId="a" fill="#4F46E5" radius={[0, 0, 4, 4]} />
-                    <Bar dataKey="Remaining" stackId="a" fill="#E2E8F0" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="Done" stackId="a" fill={isDark ? '#6366F1' : '#4F46E5'} radius={[0, 0, 4, 4]} />
+                    <Bar dataKey="Remaining" stackId="a" fill={isDark ? '#243248' : '#E2E8F0'} radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './lib/auth'
+import { ThemeProvider } from './lib/theme'
 import { ToastProvider } from './components/Toast'
 import Layout from './components/Layout'
 import AuthPage from './pages/AuthPage'
@@ -37,38 +38,40 @@ function PublicOnly({ children }) {
 
 export default function App() {
   return (
-    <ToastProvider>
-      <AuthProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route
-              path="/auth"
-              element={
-                <PublicOnly>
-                  <AuthPage />
-                </PublicOnly>
-              }
-            />
-            <Route path="/auth/callback" element={<OAuthCallbackPage />} />
-            <Route
-              element={
-                <ProtectedRoute>
-                  <Layout />
-                </ProtectedRoute>
-              }
-            >
-              <Route path="/" element={<OverviewPage />} />
-              <Route path="/feed" element={<FeedPage />} />
-              <Route path="/events" element={<EventsPage />} />
-              <Route path="/events/:id" element={<EventDetailPage />} />
-              <Route path="/reminders" element={<RemindersPage />} />
-              <Route path="/praise" element={<PraisePage />} />
-              <Route path="/team" element={<TeamPage />} />
-            </Route>
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
-      </AuthProvider>
-    </ToastProvider>
+    <ThemeProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <BrowserRouter>
+            <Routes>
+              <Route
+                path="/auth"
+                element={
+                  <PublicOnly>
+                    <AuthPage />
+                  </PublicOnly>
+                }
+              />
+              <Route path="/auth/callback" element={<OAuthCallbackPage />} />
+              <Route
+                element={
+                  <ProtectedRoute>
+                    <Layout />
+                  </ProtectedRoute>
+                }
+              >
+                <Route path="/" element={<OverviewPage />} />
+                <Route path="/feed" element={<FeedPage />} />
+                <Route path="/events" element={<EventsPage />} />
+                <Route path="/events/:id" element={<EventDetailPage />} />
+                <Route path="/reminders" element={<RemindersPage />} />
+                <Route path="/praise" element={<PraisePage />} />
+                <Route path="/team" element={<TeamPage />} />
+              </Route>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </BrowserRouter>
+        </AuthProvider>
+      </ToastProvider>
+    </ThemeProvider>
   )
 }
