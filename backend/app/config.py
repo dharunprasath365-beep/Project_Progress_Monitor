@@ -67,7 +67,6 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
     github_client_id: str = ""
     github_client_secret: str = ""
-    seed_demo_data: bool = True
     environment: str = "development"
 
     @property

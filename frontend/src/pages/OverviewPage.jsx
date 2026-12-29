@@ -225,6 +225,21 @@ export default function OverviewPage() {
           </Link>
         </div>
 
+        {data.upcoming_events.length === 0 ? (
+          <div className="card-surface rounded-2xl py-10 px-6 text-center">
+            <Trophy className="h-9 w-9 text-slate-300 mx-auto mb-2.5" />
+            <h3 className="font-display text-base font-bold text-slate-800">No active tracks yet</h3>
+            <p className="mt-1 text-xs text-slate-500">
+              Create your first hackathon, competition, or paper presentation to start tracking progress.
+            </p>
+            <button
+              onClick={() => setEventModalOpen(true)}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" /> New Track
+            </button>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {data.upcoming_events.map((ev) => {
             const typeMeta = EVENT_TYPES[ev.event_type] || EVENT_TYPES.hackathon
@@ -283,6 +298,7 @@ export default function OverviewPage() {
             )
           })}
         </div>
+        )}
       </div>
 
       {/* Main 2-column grid */}
@@ -303,7 +319,11 @@ export default function OverviewPage() {
           </div>
 
           <div className="space-y-3">
-            {data.recent_updates.map((u) => (
+            {data.recent_updates.length === 0 ? (
+              <div className="card-surface rounded-2xl py-10 px-6 text-center text-xs text-slate-500">
+                No updates posted yet — create a track above and share your first check-in!
+              </div>
+            ) : data.recent_updates.map((u) => (
               <UpdateCard
                 key={u.id}
                 update={u}

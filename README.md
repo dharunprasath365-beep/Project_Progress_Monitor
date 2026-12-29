@@ -12,7 +12,7 @@ Team members can post frequent progress updates (*"PPT is ready"*, *"Codebase is
 - **Deliverables Checklists** — Starter checklists generated automatically per track type (hackathon / competition / paper). Checking off a deliverable can automatically post a progress update and close linked reminders!
 - **Smart Reminders & Team Nudges** — Overdue detection, snooze (`+2h` / `+1d`), one-click **Nudge Teammate**, and an idempotent **Smart Check** engine that scans due-within-48h deliverables and teammates without a progress update in 24+ hours.
 - **Overview Dashboard, Charts & Leaderboard** — Readiness KPIs, deliverable breakdown bar chart (`recharts`), participation & praise scoreboard, and copyable **Share Digest** (Markdown for Discord/Slack or plain text for WhatsApp).
-- **JWT Authentication + Demo Team Accounts** — Full email/password register & login (`bcrypt` + `PyJWT`), plus 4 seeded demo team roles (`maya@hackpulse.dev`, `arjun@hackpulse.dev`, `priya@hackpulse.dev`, `leo@hackpulse.dev`, password: `demo1234`).
+- **Authentication & Profiles** — Email/password register & login (`bcrypt` + `PyJWT`), **Continue with Google / GitHub** OAuth 2.0, shareable invite links, and editable user profiles.
 
 ---
 
@@ -28,7 +28,8 @@ hackpulse/
 │   │   ├── schemas.py     # Pydantic v2 request/response schemas
 │   │   ├── auth.py        # bcrypt hashing & JWT bearer auth
 │   │   ├── services.py    # Readiness, leaderboard, smart reminders, digest builder
-│   │   ├── seed.py        # Demo team, hackathon, competition & paper seed data
+│   │   ├── oauth.py       # Google & GitHub OAuth 2.0 flows
+│   │   ├── integrations.py # Team invites & GitHub repo sync
 │   │   └── main.py        # FastAPI routes & CORS
 │   ├── tests/test_api.py  # Pytest API integration test suite
 │   ├── .env.example       # Neon PostgreSQL template
@@ -57,7 +58,6 @@ hackpulse/
    ```env
    DATABASE_URL=postgresql://USER:PASSWORD@ep-your-endpoint.us-east-2.aws.neon.tech/neondb?sslmode=require
    JWT_SECRET=<your-strong-random-secret>
-   SEED_DEMO_DATA=true
    ```
    `app/config.py` automatically normalizes `postgres://` and `postgresql://` URLs to `postgresql+psycopg://` with `sslmode=require` for Neon. Tables are created automatically on startup (`Base.metadata.create_all`).
 4. Check the sidebar footer badge or `GET /api/health` — it will show **Neon PostgreSQL (Connected via SSL)** when connected to Neon.

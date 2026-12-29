@@ -4,7 +4,6 @@ import { ArrowRight, Award, BellRing, CheckCircle2, Users, Zap } from 'lucide-re
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useToast } from '../components/Toast'
-import Avatar from '../components/Avatar'
 import OAuthButtons from '../components/OAuthButtons'
 import ThemeToggle from '../components/ThemeToggle'
 
@@ -16,17 +15,12 @@ export default function AuthPage() {
   const inviteCode = searchParams.get('invite') || ''
   const [inviteInfo, setInviteInfo] = useState(null)
   const [mode, setMode] = useState(inviteCode ? 'register' : 'login')
-  const [demos, setDemos] = useState([])
   const [name, setName] = useState('')
   const [roleTitle, setRoleTitle] = useState('')
   const [bio, setBio] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
-
-  useEffect(() => {
-    api.demoAccounts().then(setDemos).catch(() => {})
-  }, [])
 
   useEffect(() => {
     if (!inviteCode) return
@@ -64,19 +58,6 @@ export default function AuthPage() {
             : 'Account created — let’s ship!'
         )
       }
-      navigate('/')
-    } catch (err) {
-      toast.error(err.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const handleDemoLogin = async (demoEmail) => {
-    setBusy(true)
-    try {
-      await login(demoEmail, 'demo1234')
-      toast.success('Signed into demo workspace')
       navigate('/')
     } catch (err) {
       toast.error(err.message)
@@ -157,7 +138,7 @@ export default function AuthPage() {
           </h2>
           <p className="mt-1.5 text-sm text-slate-500">
             {mode === 'login'
-              ? 'Continue with Google, GitHub, email, or one of the demo team roles below.'
+              ? 'Continue with Google, GitHub, or your email account.'
               : 'Join the workspace to post updates, praise teammates, and track deliverables.'}
           </p>
 
@@ -289,34 +270,6 @@ export default function AuthPage() {
               <ArrowRight className="h-4 w-4" />
             </button>
           </form>
-
-          {demos.length > 0 && (
-            <div className="mt-7 pt-6 border-t border-slate-200">
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Quick Demo Team Sign-In
-                </span>
-                <span className="font-mono text-[11px] text-slate-400">pw: demo1234</span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {demos.map((d) => (
-                  <button
-                    key={d.id}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handleDemoLogin(d.email)}
-                    className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left hover:border-indigo-300 hover:bg-indigo-50/50 transition cursor-pointer"
-                  >
-                    <Avatar user={d} size="sm" />
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-slate-900 truncate">{d.name}</div>
-                      <div className="text-[11px] text-slate-500 truncate">{d.role_title}</div>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.auth import create_access_token, get_current_user, hash_password, verify_password
 from app.config import get_settings
-from app.database import SessionLocal, ensure_utc, get_db, init_schema, utcnow
+from app.database import ensure_utc, get_db, init_schema, utcnow
 from app.models import (
     Deliverable,
     Event,
@@ -51,7 +51,6 @@ from app.schemas import (
     UpdatePatch,
     UserBrief,
 )
-from app.seed import seed_if_empty
 from app.services import (
     apply_invite_if_valid,
     build_digest,
@@ -83,14 +82,7 @@ AVATAR_PALETTE = [
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    settings = get_settings()
     init_schema()
-    if settings.seed_demo_data:
-        db = SessionLocal()
-        try:
-            seed_if_empty(db)
-        finally:
-            db.close()
     yield
 
 
@@ -126,20 +118,6 @@ def health_check():
         "database": settings.db_info,
         "timestamp": utcnow().isoformat(),
     }
-
-
-@app.get("/api/demo-accounts", response_model=list[UserBrief])
-def list_demo_accounts(db: Session = Depends(get_db)):
-    demo_emails = [
-        "maya@hackpulse.dev",
-        "arjun@hackpulse.dev",
-        "priya@hackpulse.dev",
-        "leo@hackpulse.dev",
-    ]
-    users = list(
-        db.scalars(select(User).where(User.email.in_(demo_emails)).order_by(User.id.asc())).all()
-    )
-    return [user_to_brief(u) for u in users if u is not None]
 
 
 # ---------------------------------------------------------------------------

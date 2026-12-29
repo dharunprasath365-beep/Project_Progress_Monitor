@@ -15,14 +15,12 @@ def client():
     tmp.close()
 
     os.environ["DATABASE_URL"] = f"sqlite:///{tmp_path}"
-    os.environ["SEED_DEMO_DATA"] = "true"
     os.environ["JWT_SECRET"] = "test-secret-key-for-hackpulse-hs256-32bytes-ok"
 
     from app.config import get_settings
 
     get_settings.cache_clear()
 
-    # Re-create engine and tables bound to isolated temp DB
     import app.database as database_mod
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
@@ -38,12 +36,7 @@ def client():
 
     import app.main as main_mod
 
-    main_mod.SessionLocal = database_mod.SessionLocal
     database_mod.init_schema()
-    with database_mod.SessionLocal() as db:
-        from app.seed import seed_if_empty
-
-        seed_if_empty(db)
 
     with TestClient(main_mod.app) as c:
         yield c
@@ -55,11 +48,25 @@ def client():
         pass
 
 
-def _auth_header(client: TestClient, email: str = "maya@hackpulse.dev") -> dict[str, str]:
-    res = client.post("/api/auth/login", json={"email": email, "password": "demo1234"})
-    assert res.status_code == 200, res.text
-    token = res.json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}
+def _register_user(
+    client: TestClient,
+    name: str,
+    email: str,
+    password: str = "password123",
+    role_title: str = "Builder",
+) -> tuple[dict[str, str], int]:
+    res = client.post(
+        "/api/auth/register",
+        json={
+            "name": name,
+            "email": email,
+            "password": password,
+            "role_title": role_title,
+        },
+    )
+    assert res.status_code == 201, res.text
+    body = res.json()
+    return {"Authorization": f"Bearer {body['access_token']}"}, body["user"]["id"]
 
 
 def test_neon_url_normalizer():
@@ -72,45 +79,30 @@ def test_neon_url_normalizer():
     assert describe_database(raw)["provider"] == "neon"
 
 
-def test_health_and_demo_accounts(client: TestClient):
+def test_health_starts_clean_and_no_demo_route(client: TestClient):
     r = client.get("/api/health")
     assert r.status_code == 200
     assert r.json()["status"] == "ok"
 
-    demos = client.get("/api/demo-accounts")
-    assert demos.status_code == 200
-    assert len(demos.json()) == 4
+    assert client.get("/api/demo-accounts").status_code == 404
 
-
-def test_register_login_and_overview(client: TestClient):
-    reg = client.post(
-        "/api/auth/register",
-        json={
-            "name": "Sam Patel",
-            "email": "sam@example.com",
-            "password": "password123",
-            "role_title": "DevOps",
-        },
-    )
-    assert reg.status_code == 201
-    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
-
+    headers, _uid = _register_user(client, "Sam Patel", "sam@example.com")
     ov = client.get("/api/dashboard/overview", headers=headers)
     assert ov.status_code == 200
     body = ov.json()
-    assert body["active_events_count"] == 3
-    assert body["total_updates"] >= 7
-    assert body["praise_count"] >= 4
-    assert len(body["leaderboard"]) >= 5
+    assert body["active_events_count"] == 0
+    assert body["total_updates"] == 0
+    assert body["praise_count"] == 0
+    assert len(body["leaderboard"]) == 1
 
 
 def test_event_update_reaction_praise_comment_flow(client: TestClient):
-    maya_h = _auth_header(client, "maya@hackpulse.dev")
-    arjun_h = _auth_header(client, "arjun@hackpulse.dev")
+    alice_h, alice_id = _register_user(client, "Alice Tan", "alice@team.dev", role_title="Lead")
+    bob_h, _bob_id = _register_user(client, "Bob Das", "bob@team.dev", role_title="Backend")
 
     ev_res = client.post(
         "/api/events",
-        headers=maya_h,
+        headers=alice_h,
         json={
             "title": "AI Health Sprint",
             "event_type": "hackathon",
@@ -125,7 +117,7 @@ def test_event_update_reaction_praise_comment_flow(client: TestClient):
 
     up_res = client.post(
         "/api/updates",
-        headers=maya_h,
+        headers=alice_h,
         json={
             "event_id": event_id,
             "category": "ppt",
@@ -139,7 +131,7 @@ def test_event_update_reaction_praise_comment_flow(client: TestClient):
     # Toggle reaction on then off
     rx_on = client.post(
         f"/api/updates/{update_id}/reactions",
-        headers=arjun_h,
+        headers=bob_h,
         json={"emoji": "🔥"},
     )
     assert rx_on.status_code == 200
@@ -148,7 +140,7 @@ def test_event_update_reaction_praise_comment_flow(client: TestClient):
 
     rx_off = client.post(
         f"/api/updates/{update_id}/reactions",
-        headers=arjun_h,
+        headers=bob_h,
         json={"emoji": "🔥"},
     )
     assert rx_off.status_code == 200
@@ -157,18 +149,17 @@ def test_event_update_reaction_praise_comment_flow(client: TestClient):
     # Comment
     cm = client.post(
         f"/api/updates/{update_id}/comments",
-        headers=arjun_h,
+        headers=bob_h,
         json={"content": "Slide flow looks awesome!"},
     )
     assert cm.status_code == 201
 
     # Praise
-    maya_id = client.get("/api/auth/me", headers=maya_h).json()["id"]
     pr = client.post(
         "/api/praises",
-        headers=arjun_h,
+        headers=bob_h,
         json={
-            "to_user_id": maya_id,
+            "to_user_id": alice_id,
             "event_id": event_id,
             "update_id": update_id,
             "badge": "PPT Wizard",
@@ -180,9 +171,18 @@ def test_event_update_reaction_praise_comment_flow(client: TestClient):
 
 
 def test_deliverable_completion_posts_update_and_smart_reminders(client: TestClient):
-    headers = _auth_header(client, "maya@hackpulse.dev")
-    events = client.get("/api/events", headers=headers).json()
-    event_id = events[0]["id"]
+    headers, _uid = _register_user(client, "Elena Roy", "elena@team.dev")
+    ev = client.post(
+        "/api/events",
+        headers=headers,
+        json={
+            "title": "Campus Buildathon",
+            "event_type": "hackathon",
+            "submission_deadline": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
+            "add_starter_checklist": True,
+        },
+    ).json()
+    event_id = ev["id"]
 
     delivs = client.get(f"/api/deliverables?event_id={event_id}&status=todo", headers=headers).json()
     assert len(delivs) >= 1
@@ -205,7 +205,7 @@ def test_deliverable_completion_posts_update_and_smart_reminders(client: TestCli
     assert s2.status_code == 200
     assert s2.json()["created_count"] == 0
 
-    # Create + snooze + complete manual reminder
+    # Create + snooze manual reminder
     rem = client.post(
         "/api/reminders",
         headers=headers,
@@ -230,7 +230,7 @@ def test_deliverable_completion_posts_update_and_smart_reminders(client: TestCli
     assert "READINESS SNAPSHOT" in dig.json()["plain_text"]
 
 
-def test_oauth_providers_invite_flow_and_github_parser(client: TestClient):
+def test_oauth_providers_invite_flow_profile_and_github_parser(client: TestClient):
     from app.services import parse_github_repo
     from app.auth import decrypt_secret, encrypt_secret
 
@@ -249,13 +249,16 @@ def test_oauth_providers_invite_flow_and_github_parser(client: TestClient):
     assert prov.status_code == 200
     assert set(prov.json().keys()) == {"google", "github"}
 
-    # Invite link creation + preview + register auto-enrolls into event
-    maya_h = _auth_header(client, "maya@hackpulse.dev")
-    ev_id = client.get("/api/events", headers=maya_h).json()[0]["id"]
+    lead_h, _lead_id = _register_user(client, "Rohan Sen", "rohan@team.dev", role_title="Lead")
+    ev_id = client.post(
+        "/api/events",
+        headers=lead_h,
+        json={"title": "Research Symposium", "event_type": "paper"},
+    ).json()["id"]
 
     inv_res = client.post(
         "/api/invites",
-        headers=maya_h,
+        headers=lead_h,
         json={"event_id": ev_id, "email": "newbie@team.dev", "role_suggestion": "Presenter"},
     )
     assert inv_res.status_code == 201
@@ -272,15 +275,16 @@ def test_oauth_providers_invite_flow_and_github_parser(client: TestClient):
             "email": "newbie@team.dev",
             "password": "password123",
             "role_title": "Presenter",
+            "bio": "Presenting paper slides.",
             "invite_code": code,
         },
     )
     assert reg.status_code == 201
-    ev_detail = client.get(f"/api/events/{ev_id}", headers=maya_h).json()
+    ev_detail = client.get(f"/api/events/{ev_id}", headers=lead_h).json()
     assert any(m["user"]["email"] == "newbie@team.dev" for m in ev_detail["members"])
     assert client.get(f"/api/invites/preview/{code}").status_code == 410
 
-    # Profile update (bio, github_username, avatar_url, avatar_color)
+    # Profile update
     nia_h = {"Authorization": f"Bearer {reg.json()['access_token']}"}
     updated = client.patch(
         "/api/auth/me",

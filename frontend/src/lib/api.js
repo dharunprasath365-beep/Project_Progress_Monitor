@@ -52,7 +52,6 @@ export const apiBaseUrl = API_BASE
 
 export const api = {
   health: () => apiRequest('/api/health'),
-  demoAccounts: () => apiRequest('/api/demo-accounts'),
   oauthProviders: () => apiRequest('/api/auth/oauth/providers'),
   oauthLoginUrl: (provider, inviteCode) => {
     const qs = new URLSearchParams({ frontend_url: window.location.origin })
