@@ -205,6 +205,25 @@ def list_users(
     return [user_to_brief(u) for u in users if u is not None]
 
 
+@app.delete("/api/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_user(
+    user_id: int,
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Permanently delete a team member from the database.
+
+    Events and deliverables they owned remain preserved (owner_id set to NULL),
+    while memberships, authored updates, reactions, comments, praises, and
+    assigned reminders cascade delete.
+    """
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="Team member not found")
+    db.delete(user)
+    db.commit()
+
+
 # ---------------------------------------------------------------------------
 # Dashboard & Digest
 # ---------------------------------------------------------------------------

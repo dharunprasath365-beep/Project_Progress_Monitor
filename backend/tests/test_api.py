@@ -377,3 +377,37 @@ def test_assistant_answers_from_live_workspace_and_guides(client: TestClient):
     assert guide_reply.status_code == 200
     assert "Team & Connect" in guide_reply.json()["reply"]
     assert any(s["path"] == "/team" for s in guide_reply.json()["sources"])
+
+
+def test_remove_event_member_and_delete_user(client: TestClient):
+    lead_h, _lead_id = _register_user(client, "Admin Lead", "admin@team.dev")
+    member_h, member_id = _register_user(client, "Temp Member", "temp@team.dev")
+
+    ev = client.post(
+        "/api/events",
+        headers=lead_h,
+        json={"title": "Sprint Event", "event_type": "hackathon"},
+    ).json()
+    ev_id = ev["id"]
+
+    added = client.post(
+        f"/api/events/{ev_id}/members",
+        headers=lead_h,
+        json={"user_id": member_id, "event_role": "Builder"},
+    )
+    assert added.status_code == 200
+    assert any(m["user"]["id"] == member_id for m in added.json()["members"])
+
+    # Remove from event only — user still exists in DB
+    removed = client.delete(f"/api/events/{ev_id}/members/{member_id}", headers=lead_h)
+    assert removed.status_code == 200
+    assert not any(m["user"]["id"] == member_id for m in removed.json()["members"])
+    assert client.get("/api/auth/me", headers=member_h).status_code == 200
+
+    # Permanently delete user from DB
+    del_res = client.delete(f"/api/users/{member_id}", headers=lead_h)
+    assert del_res.status_code == 204
+    assert client.delete(f"/api/users/{member_id}", headers=lead_h).status_code == 404
+    assert client.get("/api/auth/me", headers=member_h).status_code == 401
+    # Event itself stays preserved
+    assert client.get(f"/api/events/{ev_id}", headers=lead_h).status_code == 200

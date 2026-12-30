@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   Award,
   BellRing,
@@ -22,7 +23,8 @@ import PraiseModal from '../components/PraiseModal'
 import ReminderModal from '../components/ReminderModal'
 
 export default function TeamPage() {
-  const { user, refreshMe } = useAuth()
+  const { user, refreshMe, logout } = useAuth()
+  const navigate = useNavigate()
   const toast = useToast()
   const [users, setUsers] = useState([])
   const [events, setEvents] = useState([])
@@ -143,6 +145,28 @@ export default function TeamPage() {
       await api.deleteInvite(id)
       setInvites((prev) => prev.filter((x) => x.id !== id))
       toast.info('Invite revoked')
+    } catch (err) {
+      toast.error(err.message)
+    }
+  }
+
+  const handleDeleteUser = async (member) => {
+    const isSelf = member.id === user?.id
+    const promptMsg = isSelf
+      ? 'Permanently delete YOUR account from HackPulse? Your events and deliverables will stay, and you will be signed out.'
+      : `Permanently delete "${member.name}" (${member.email}) from the database?\n\nTheir events and deliverables stay preserved; their memberships, updates, reactions, praises, and assigned reminders will be removed.`
+    if (!window.confirm(promptMsg)) return
+    try {
+      await api.deleteUser(member.id)
+      if (isSelf) {
+        logout()
+        toast.info('Your account has been deleted.')
+        navigate('/auth', { replace: true })
+        return
+      }
+      setUsers((prev) => prev.filter((x) => x.id !== member.id))
+      toast.success(`Removed ${member.name} from the team and database.`)
+      loadAll()
     } catch (err) {
       toast.error(err.message)
     }
@@ -426,6 +450,13 @@ export default function TeamPage() {
                   className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
                 >
                   <BellRing className="h-3 w-3" /> Nudge
+                </button>
+                <button
+                  onClick={() => handleDeleteUser(u)}
+                  title={u.id === user?.id ? 'Delete your account' : `Delete ${u.name} from database`}
+                  className="ml-auto inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1.5 text-slate-400 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>

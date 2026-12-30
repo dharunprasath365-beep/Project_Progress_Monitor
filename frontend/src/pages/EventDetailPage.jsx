@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Share2,
   Trash2,
+  UserMinus,
   UserPlus,
 } from 'lucide-react'
 import { api } from '../lib/api'
@@ -663,6 +664,22 @@ export default function EventDetailPage() {
                     className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                   >
                     <BellRing className="h-3.5 w-3.5" /> Nudge
+                  </button>
+                  <button
+                    onClick={async () => {
+                      if (!window.confirm(`Remove ${m.user.name} from "${event.title}"? (Their account stays intact.)`)) return
+                      try {
+                        await api.removeMember(event.id, m.user.id)
+                        toast.info(`Removed ${m.user.name} from track`)
+                        loadAll()
+                      } catch (err) {
+                        toast.error(err.message)
+                      }
+                    }}
+                    title={`Remove ${m.user.name} from this track`}
+                    className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-400 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
+                  >
+                    <UserMinus className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
