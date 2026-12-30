@@ -31,6 +31,7 @@ class User(Base):
     github_id: Mapped[str | None] = mapped_column(String(120), unique=True, index=True, nullable=True)
     github_username: Mapped[str] = mapped_column(String(100), default="", nullable=False)
     github_token_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    whatsapp_number: Mapped[str] = mapped_column(String(32), default="", nullable=False)
     bio: Mapped[str] = mapped_column(String(240), default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 

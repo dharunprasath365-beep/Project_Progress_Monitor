@@ -193,3 +193,27 @@ export function buildGmailComposeUrl({ to = '', subject = '', body = '' }) {
   })
   return `https://mail.google.com/mail/?${qs.toString()}`
 }
+
+export function cleanWhatsAppDigits(phone = '') {
+  return String(phone || '').replace(/\D/g, '')
+}
+
+export function buildWhatsAppUrl({ phone = '', text = '' }) {
+  const digits = cleanWhatsAppDigits(phone)
+  const encoded = encodeURIComponent(text || '')
+  return digits ? `https://wa.me/${digits}?text=${encoded}` : `https://wa.me/?text=${encoded}`
+}
+
+export function buildReminderWhatsAppText(rem, appUrl = typeof window !== 'undefined' ? window.location.origin : '') {
+  const statusTag = rem.is_overdue ? '⚠️ *OVERDUE* ' : '🔔 '
+  const lines = [
+    `${statusTag}*HackPulse Reminder*`,
+    `Task: *${rem.title}*`,
+  ]
+  if (rem.event_title) lines.push(`Track: ${rem.event_title}`)
+  if (rem.assignee?.name) lines.push(`For: ${rem.assignee.name}`)
+  lines.push(`Due: ${formatDateTime(rem.snoozed_until || rem.due_at)}`)
+  if (rem.message) lines.push(`Note: ${rem.message}`)
+  if (appUrl) lines.push(`\nOpen: ${appUrl}/reminders`)
+  return lines.join('\n')
+}

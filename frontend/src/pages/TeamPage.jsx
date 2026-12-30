@@ -15,10 +15,11 @@ import {
 } from 'lucide-react'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
-import { buildGmailComposeUrl, formatRelativeTime } from '../lib/constants'
+import { buildGmailComposeUrl, buildWhatsAppUrl, formatRelativeTime } from '../lib/constants'
 import { useToast } from '../components/Toast'
 import Avatar from '../components/Avatar'
 import { GitHubIcon, GoogleIcon } from '../components/OAuthButtons'
+import WhatsAppIcon from '../components/WhatsAppIcon'
 import PraiseModal from '../components/PraiseModal'
 import ReminderModal from '../components/ReminderModal'
 
@@ -354,6 +355,16 @@ export default function TeamPage() {
                       {copiedId === inv.id ? 'Copied' : 'Copy'}
                     </button>
                     <a
+                      href={buildWhatsAppUrl({
+                        text: `Join ${inv.event_title || 'our team'} on HackPulse!\n${inv.invite_url}\n\nSign in with Google, GitHub, or email.`,
+                      })}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
+                    >
+                      <WhatsAppIcon className="h-3 w-3" /> WhatsApp
+                    </a>
+                    <a
                       href={buildGmailComposeUrl({
                         to: inv.email,
                         subject: `Join ${inv.event_title || 'our team'} on HackPulse`,
@@ -417,6 +428,22 @@ export default function TeamPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-slate-100">
+                <a
+                  href={buildWhatsAppUrl({
+                    phone: u.whatsapp_number || '',
+                    text: `Hey ${u.name}! Quick sync on HackPulse:\n${window.location.origin}`,
+                  })}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={
+                    u.whatsapp_number
+                      ? `Message ${u.name} on WhatsApp (${u.whatsapp_number})`
+                      : 'Share on WhatsApp (add phone number in My Profile for direct DM)'
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
+                >
+                  <WhatsAppIcon className="h-3 w-3" /> WhatsApp
+                </a>
                 <a
                   href={buildGmailComposeUrl({
                     to: u.email,

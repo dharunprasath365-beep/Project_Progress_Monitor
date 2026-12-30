@@ -25,12 +25,15 @@ import { api } from '../lib/api'
 import {
   CATEGORIES,
   EVENT_TYPES,
+  buildReminderWhatsAppText,
+  buildWhatsAppUrl,
   formatCountdown,
   formatRelativeTime,
 } from '../lib/constants'
 import { useToast } from '../components/Toast'
 import { useTheme } from '../lib/theme'
 import Avatar from '../components/Avatar'
+import WhatsAppIcon from '../components/WhatsAppIcon'
 import UpdateComposer from '../components/UpdateComposer'
 import UpdateCard from '../components/UpdateCard'
 import PraiseModal from '../components/PraiseModal'
@@ -386,14 +389,32 @@ export default function OverviewPage() {
                           </span>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleCompleteReminder(rem)}
-                        title="Mark complete"
-                        className="shrink-0 rounded-lg border border-slate-200 bg-white p-1.5 text-slate-400 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-600 transition cursor-pointer"
-                      >
-                        <CheckCircle2 className="h-4 w-4" />
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <a
+                          href={buildWhatsAppUrl({
+                            phone: rem.assignee?.whatsapp_number || '',
+                            text: buildReminderWhatsAppText(rem),
+                          })}
+                          target="_blank"
+                          rel="noreferrer"
+                          title={
+                            rem.assignee?.whatsapp_number
+                              ? `Remind ${rem.assignee.name} on WhatsApp`
+                              : 'Share reminder on WhatsApp'
+                          }
+                          className="rounded-lg border border-emerald-200 bg-emerald-50 p-1.5 text-emerald-700 hover:bg-emerald-100 transition"
+                        >
+                          <WhatsAppIcon className="h-3.5 w-3.5" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => handleCompleteReminder(rem)}
+                          title="Mark complete"
+                          className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-400 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-600 transition cursor-pointer"
+                        >
+                          <CheckCircle2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
                   )
                 })}

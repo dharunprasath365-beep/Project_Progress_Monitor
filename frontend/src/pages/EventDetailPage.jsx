@@ -24,6 +24,8 @@ import {
   EVENT_TYPES,
   PRIORITIES,
   buildGoogleCalendarUrl,
+  buildReminderWhatsAppText,
+  buildWhatsAppUrl,
   formatCountdown,
   formatDateTime,
   formatRelativeTime,
@@ -31,6 +33,7 @@ import {
 import { useToast } from '../components/Toast'
 import Avatar from '../components/Avatar'
 import { GitHubIcon } from '../components/OAuthButtons'
+import WhatsAppIcon from '../components/WhatsAppIcon'
 import UpdateComposer from '../components/UpdateComposer'
 import UpdateCard from '../components/UpdateCard'
 import PraiseModal from '../components/PraiseModal'
@@ -564,16 +567,29 @@ export default function EventDetailPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     {r.status !== 'done' && (
-                      <button
-                        onClick={async () => {
-                          await api.updateReminder(r.id, { status: 'done' })
-                          toast.success('Marked done!')
-                          loadAll()
-                        }}
-                        className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 cursor-pointer"
-                      >
-                        Done
-                      </button>
+                      <>
+                        <a
+                          href={buildWhatsAppUrl({
+                            phone: r.assignee?.whatsapp_number || '',
+                            text: buildReminderWhatsAppText(r),
+                          })}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+                        >
+                          <WhatsAppIcon className="h-3.5 w-3.5" /> WhatsApp
+                        </a>
+                        <button
+                          onClick={async () => {
+                            await api.updateReminder(r.id, { status: 'done' })
+                            toast.success('Marked done!')
+                            loadAll()
+                          }}
+                          className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                        >
+                          Done
+                        </button>
+                      </>
                     )}
                     <button
                       onClick={async () => {

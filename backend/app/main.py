@@ -125,6 +125,23 @@ def health_check():
 # ---------------------------------------------------------------------------
 # Auth & users
 # ---------------------------------------------------------------------------
+def _normalize_whatsapp(raw: str) -> str:
+    cleaned = "".join(ch for ch in raw.strip() if ch.isdigit() or ch == "+")
+    if cleaned.startswith("+"):
+        digits = "".join(ch for ch in cleaned[1:] if ch.isdigit())
+        cleaned = f"+{digits}" if digits else ""
+    else:
+        cleaned = "".join(ch for ch in cleaned if ch.isdigit())
+    if cleaned:
+        digit_count = sum(ch.isdigit() for ch in cleaned)
+        if digit_count < 7 or digit_count > 15:
+            raise HTTPException(
+                status_code=400,
+                detail="WhatsApp number must include 7–15 digits (e.g. +919876543210)",
+            )
+    return cleaned
+
+
 @app.post("/api/auth/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     email = payload.email.strip().lower()
@@ -142,6 +159,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
         password_hash=hash_password(payload.password),
         role_title=payload.role_title.strip() or "Team Member",
         avatar_color=color,
+        whatsapp_number=_normalize_whatsapp(payload.whatsapp_number),
         bio=payload.bio.strip(),
     )
     db.add(user)
@@ -189,6 +207,8 @@ def update_me(
         current_user.avatar_url = url
     if payload.github_username is not None:
         current_user.github_username = payload.github_username.strip().lstrip("@")
+    if payload.whatsapp_number is not None:
+        current_user.whatsapp_number = _normalize_whatsapp(payload.whatsapp_number)
     if payload.bio is not None:
         current_user.bio = payload.bio.strip()
     db.commit()

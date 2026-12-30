@@ -294,6 +294,7 @@ def test_oauth_providers_invite_flow_profile_and_github_parser(client: TestClien
             "role_title": "Design & Pitch Lead",
             "bio": "Designing clean decks and demo flows.",
             "github_username": "@niarao",
+            "whatsapp_number": "+91 98765-43210",
             "avatar_color": "#0D9488",
             "avatar_url": "https://example.com/nia.png",
         },
@@ -302,8 +303,12 @@ def test_oauth_providers_invite_flow_profile_and_github_parser(client: TestClien
     body = updated.json()
     assert body["role_title"] == "Design & Pitch Lead"
     assert body["github_username"] == "niarao"
+    assert body["whatsapp_number"] == "+919876543210"
     assert body["bio"] == "Designing clean decks and demo flows."
     assert body["avatar_url"] == "https://example.com/nia.png"
+
+    bad_wa = client.patch("/api/auth/me", headers=nia_h, json={"whatsapp_number": "123"})
+    assert bad_wa.status_code == 400
 
 
 def test_assistant_answers_from_live_workspace_and_guides(client: TestClient):

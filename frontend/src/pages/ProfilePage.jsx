@@ -26,6 +26,7 @@ export default function ProfilePage() {
     role_title: '',
     bio: '',
     github_username: '',
+    whatsapp_number: '',
     avatar_url: '',
     avatar_color: '#4F46E5',
   })
@@ -39,6 +40,7 @@ export default function ProfilePage() {
       role_title: user.role_title || '',
       bio: user.bio || '',
       github_username: user.github_username || '',
+      whatsapp_number: user.whatsapp_number || '',
       avatar_url: user.avatar_url || '',
       avatar_color: user.avatar_color || '#4F46E5',
     })
@@ -68,6 +70,7 @@ export default function ProfilePage() {
         role_title: form.role_title.trim() || 'Team Member',
         bio: form.bio.trim(),
         github_username: form.github_username.trim().replace(/^@+/, ''),
+        whatsapp_number: form.whatsapp_number.trim(),
         avatar_url: form.avatar_url.trim(),
         avatar_color: form.avatar_color,
       })
@@ -229,8 +232,26 @@ export default function ProfilePage() {
           </div>
 
           <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-semibold text-slate-700">Avatar Image URL</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              WhatsApp Number <span className="font-normal text-slate-400">(with country code)</span>
+            </label>
+            <input
+              type="tel"
+              value={form.whatsapp_number}
+              onChange={(e) => setForm({ ...form, whatsapp_number: e.target.value })}
+              placeholder="+91 98765 43210"
+              maxLength={32}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/15"
+            />
+            <p className="mt-1 text-[11px] text-slate-400">
+              Lets teammates send reminders directly to your WhatsApp in one click.
+            </p>
+          </div>
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <label className="text-xs font-semibold text-slate-700">Avatar Image URL</label>
               {form.avatar_url && (
                 <button
                   type="button"
@@ -248,7 +269,6 @@ export default function ProfilePage() {
               placeholder="https://... (optional)"
               className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/15"
             />
-          </div>
         </div>
 
         <div>

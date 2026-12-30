@@ -10,10 +10,18 @@ import {
   Trash2,
 } from 'lucide-react'
 import { api } from '../lib/api'
-import { PRIORITIES, buildGoogleCalendarUrl, formatCountdown, formatDateTime } from '../lib/constants'
+import {
+  PRIORITIES,
+  buildGoogleCalendarUrl,
+  buildReminderWhatsAppText,
+  buildWhatsAppUrl,
+  formatCountdown,
+  formatDateTime,
+} from '../lib/constants'
 import { useToast } from '../components/Toast'
 import Avatar from '../components/Avatar'
 import ReminderModal from '../components/ReminderModal'
+import WhatsAppIcon from '../components/WhatsAppIcon'
 
 const FILTERS = [
   { key: 'open', label: 'Open' },
@@ -248,6 +256,23 @@ export default function RemindersPage() {
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   {r.status !== 'done' && (
                     <>
+                      <a
+                        href={buildWhatsAppUrl({
+                          phone: r.assignee?.whatsapp_number || '',
+                          text: buildReminderWhatsAppText(r),
+                        })}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={
+                          r.assignee?.whatsapp_number
+                            ? `Send on WhatsApp to ${r.assignee.name}`
+                            : 'Share reminder on WhatsApp (choose contact or group)'
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition"
+                      >
+                        <WhatsAppIcon className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">WhatsApp</span>
+                      </a>
                       <a
                         href={buildGoogleCalendarUrl({
                           title: r.title,
