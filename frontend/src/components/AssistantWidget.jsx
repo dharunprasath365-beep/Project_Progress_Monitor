@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react'
 import { api } from '../lib/api'
+import { MiniPandaPeek, PandaWalker } from './PandaMascot'
 
 const QUICK_PROMPTS = [
   "What's due soon?",
@@ -187,10 +188,14 @@ export default function AssistantWidget() {
   return (
     <>
       {open && (
-        <section
-          aria-label="HackPulse AI Assistant"
-          className="fixed bottom-20 right-4 sm:right-5 z-50 w-[390px] max-w-[calc(100vw-2rem)] h-[540px] max-h-[calc(100vh-7rem)] flex flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden animate-slide-up"
-        >
+        <div className="fixed bottom-20 right-4 sm:right-5 z-50 w-[390px] max-w-[calc(100vw-2rem)] h-[540px] max-h-[calc(100vh-8.5rem)] animate-slide-up">
+          {/* Animated panda walking across the top edge of the AI chatbox */}
+          <PandaWalker fast={busy} />
+
+          <section
+            aria-label="HackPulse AI Assistant"
+            className="w-full h-full flex flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
+          >
           {/* Header */}
           <div className="flex items-center justify-between gap-2 px-4 py-3 bg-gradient-to-r from-indigo-600 to-violet-600 text-white shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -325,15 +330,17 @@ export default function AssistantWidget() {
             </button>
           </form>
         </section>
+        </div>
       )}
 
-      {/* Floating launcher button */}
+      {/* Floating launcher button with peeking mini panda */}
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-label={open ? 'Close AI assistant' : 'Open AI assistant'}
-        className="fixed bottom-5 right-4 sm:right-5 z-50 inline-flex h-12 items-center gap-2 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 px-4 text-sm font-semibold text-white shadow-lg shadow-indigo-500/30 hover:brightness-110 active:scale-95 transition cursor-pointer"
+        className="fixed bottom-5 right-4 sm:right-5 z-50 inline-flex h-12 items-center gap-2 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 px-4 text-sm font-semibold text-white shadow-lg shadow-indigo-500/30 hover:brightness-110 active:scale-95 transition cursor-pointer overflow-visible"
       >
+        {!open && <MiniPandaPeek />}
         {open ? (
           <X className="h-5 w-5" />
         ) : (

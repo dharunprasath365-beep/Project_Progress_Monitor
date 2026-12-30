@@ -395,3 +395,174 @@ html.dark ::-webkit-scrollbar-thumb {
 html.dark ::-webkit-scrollbar-thumb:hover {
   background: #475569;
 }
+
+/* ---------------------------------------------------------------------------
+ * Animated Panda Mascot (moves smoothly across the AI chatbox)
+ * ------------------------------------------------------------------------- */
+@keyframes panda-patrol {
+  0%   { left: 10px; }
+  43%  { left: calc(100% - 62px); }
+  50%  { left: calc(100% - 62px); }
+  93%  { left: 10px; }
+  100% { left: 10px; }
+}
+
+@keyframes panda-flip {
+  0%, 46%   { transform: scaleX(1); }
+  50%, 96%  { transform: scaleX(-1); }
+  100%      { transform: scaleX(1); }
+}
+
+@keyframes panda-bob {
+  0%, 100% { transform: translateY(0) rotate(-1.5deg); }
+  50%      { transform: translateY(-3.5px) rotate(1.5deg); }
+}
+
+@keyframes panda-leg-a {
+  0%, 100% { transform: rotate(-22deg); }
+  50%      { transform: rotate(22deg); }
+}
+
+@keyframes panda-leg-b {
+  0%, 100% { transform: rotate(22deg); }
+  50%      { transform: rotate(-22deg); }
+}
+
+@keyframes panda-arm-a {
+  0%, 100% { transform: rotate(24deg); }
+  50%      { transform: rotate(-20deg); }
+}
+
+@keyframes panda-arm-b {
+  0%, 100% { transform: rotate(-20deg); }
+  50%      { transform: rotate(24deg); }
+}
+
+@keyframes panda-head-tilt {
+  0%, 100% { transform: rotate(-3deg); }
+  50%      { transform: rotate(3deg); }
+}
+
+@keyframes panda-blink {
+  0%, 46%, 50%, 96%, 100% { transform: scaleY(1); }
+  48%, 98%                { transform: scaleY(0.12); }
+}
+
+@keyframes panda-shadow {
+  0%, 100% { transform: scaleX(1); opacity: 0.34; }
+  50%      { transform: scaleX(0.78); opacity: 0.2; }
+}
+
+@keyframes panda-jump {
+  0%   { transform: translateY(0) scale(1, 1); }
+  25%  { transform: translateY(-18px) scale(0.94, 1.08); }
+  55%  { transform: translateY(-22px) scale(1.04, 0.96); }
+  80%  { transform: translateY(0) scale(1.08, 0.92); }
+  100% { transform: translateY(0) scale(1, 1); }
+}
+
+@keyframes panda-sparkle {
+  0%   { transform: translate(0, 0) scale(0.4); opacity: 0; }
+  25%  { opacity: 1; }
+  100% { transform: translate(var(--dx, 10px), -22px) scale(1.1); opacity: 0; }
+}
+
+@keyframes panda-trail {
+  0%   { transform: translate(-4px, 0) scale(0.5); opacity: 0.85; }
+  100% { transform: translate(-20px, -12px) scale(1.05); opacity: 0; }
+}
+
+@keyframes panda-peek {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-3px); }
+}
+
+@keyframes panda-wave-paw {
+  0%, 100% { transform: rotate(-18deg); }
+  50%      { transform: rotate(22deg); }
+}
+
+.panda-track {
+  animation: panda-patrol 9.5s ease-in-out infinite;
+}
+.panda-track.panda-fast {
+  animation-duration: 4.4s;
+}
+.panda-flip-wrap {
+  animation: panda-flip 9.5s steps(1, end) infinite;
+}
+.panda-fast .panda-flip-wrap {
+  animation-duration: 4.4s;
+}
+.panda-body-bob {
+  animation: panda-bob 0.55s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+.panda-fast .panda-body-bob {
+  animation-duration: 0.28s;
+}
+.panda-leg-left {
+  animation: panda-leg-a 0.55s ease-in-out infinite;
+  transform-origin: 24px 41px;
+}
+.panda-leg-right {
+  animation: panda-leg-b 0.55s ease-in-out infinite;
+  transform-origin: 36px 41px;
+}
+.panda-arm-left {
+  animation: panda-arm-a 0.55s ease-in-out infinite;
+  transform-origin: 21px 31px;
+}
+.panda-arm-right {
+  animation: panda-arm-b 0.55s ease-in-out infinite;
+  transform-origin: 39px 31px;
+}
+.panda-fast .panda-leg-left,
+.panda-fast .panda-leg-right,
+.panda-fast .panda-arm-left,
+.panda-fast .panda-arm-right {
+  animation-duration: 0.28s;
+}
+.panda-head {
+  animation: panda-head-tilt 1.4s ease-in-out infinite;
+  transform-origin: 30px 26px;
+}
+.panda-eye-blink {
+  animation: panda-blink 4.6s ease-in-out infinite;
+  transform-origin: center 19px;
+}
+.panda-shadow-pulse {
+  animation: panda-shadow 0.55s ease-in-out infinite;
+  transform-origin: center center;
+}
+.panda-jumping {
+  animation: panda-jump 0.55s cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+.panda-trail-dot {
+  animation: panda-trail 1s ease-out infinite;
+}
+.panda-peek-bob {
+  animation: panda-peek 2.8s ease-in-out infinite;
+}
+.panda-wave {
+  animation: panda-wave-paw 0.7s ease-in-out infinite;
+  transform-origin: 23px 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panda-track,
+  .panda-flip-wrap,
+  .panda-body-bob,
+  .panda-leg-left,
+  .panda-leg-right,
+  .panda-arm-left,
+  .panda-arm-right,
+  .panda-head,
+  .panda-eye-blink,
+  .panda-shadow-pulse,
+  .panda-trail-dot,
+  .panda-peek-bob,
+  .panda-wave {
+    animation: none !important;
+  }
+}
