@@ -67,6 +67,11 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
     github_client_id: str = ""
     github_client_secret: str = ""
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    openai_api_key: str = ""
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_model: str = "gpt-4o-mini"
     environment: str = "development"
 
     @property
@@ -88,6 +93,14 @@ class Settings(BaseSettings):
     @property
     def github_oauth_enabled(self) -> bool:
         return bool(self.github_client_id.strip() and self.github_client_secret.strip())
+
+    @property
+    def assistant_provider(self) -> str:
+        if self.gemini_api_key.strip():
+            return "gemini"
+        if self.openai_api_key.strip():
+            return "openai"
+        return "builtin"
 
     @property
     def db_info(self) -> dict[str, str]:

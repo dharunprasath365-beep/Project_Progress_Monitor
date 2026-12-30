@@ -19,6 +19,7 @@ import { useAuth } from '../lib/auth'
 import Avatar from './Avatar'
 import DigestModal from './DigestModal'
 import ThemeToggle from './ThemeToggle'
+import AssistantWidget from './AssistantWidget'
 
 const NAV_ITEMS = [
   { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
@@ -233,6 +234,7 @@ export default function Layout() {
       </div>
 
       <DigestModal open={digestOpen} onClose={() => setDigestOpen(false)} />
+      <AssistantWidget />
     </div>
   )
 }

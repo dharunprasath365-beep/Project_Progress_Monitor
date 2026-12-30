@@ -304,3 +304,76 @@ def test_oauth_providers_invite_flow_profile_and_github_parser(client: TestClien
     assert body["github_username"] == "niarao"
     assert body["bio"] == "Designing clean decks and demo flows."
     assert body["avatar_url"] == "https://example.com/nia.png"
+
+
+def test_assistant_answers_from_live_workspace_and_guides(client: TestClient):
+    status_res = client.get("/api/assistant/status")
+    assert status_res.status_code == 200
+    assert status_res.json()["mode"] in {"llm", "workspace"}
+
+    lead_h, _lead_id = _register_user(client, "Dev Patel", "dev@team.dev", role_title="Lead")
+
+    # Empty workspace summary
+    empty_reply = client.post(
+        "/api/assistant/chat",
+        headers=lead_h,
+        json={"message": "Summarize my workspace"},
+    )
+    assert empty_reply.status_code == 200
+    assert "0" in empty_reply.json()["reply"]
+
+    # Create event + deliverable + overdue reminder
+    ev = client.post(
+        "/api/events",
+        headers=lead_h,
+        json={
+            "title": "Cloud AI Hackathon",
+            "event_type": "hackathon",
+            "submission_deadline": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
+            "add_starter_checklist": True,
+        },
+    ).json()
+    ev_id = ev["id"]
+
+    client.post(
+        "/api/reminders",
+        headers=lead_h,
+        json={
+            "event_id": ev_id,
+            "title": "Submit architecture PPT",
+            "due_at": (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat(),
+            "priority": "critical",
+        },
+    )
+
+    # Event-aware route context
+    ev_reply = client.post(
+        "/api/assistant/chat",
+        headers=lead_h,
+        json={
+            "message": "What deliverables are left here?",
+            "current_path": f"/events/{ev_id}",
+        },
+    )
+    assert ev_reply.status_code == 200
+    assert "Cloud AI Hackathon" in ev_reply.json()["reply"]
+
+    # Overdue reminders check
+    rem_reply = client.post(
+        "/api/assistant/chat",
+        headers=lead_h,
+        json={"message": "Any overdue reminders?"},
+    )
+    assert rem_reply.status_code == 200
+    assert "Submit architecture PPT" in rem_reply.json()["reply"]
+    assert "OVERDUE" in rem_reply.json()["reply"]
+
+    # Website how-to question
+    guide_reply = client.post(
+        "/api/assistant/chat",
+        headers=lead_h,
+        json={"message": "How do I invite teammates?"},
+    )
+    assert guide_reply.status_code == 200
+    assert "Team & Connect" in guide_reply.json()["reply"]
+    assert any(s["path"] == "/team" for s in guide_reply.json()["sources"])

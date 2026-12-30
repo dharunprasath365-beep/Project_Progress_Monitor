@@ -188,4 +188,8 @@ export const api = {
     apiRequest(`/api/events/${eventId}/github`),
   importGitHubCommit: (eventId, payload) =>
     apiRequest(`/api/events/${eventId}/github/import-commit`, { method: 'POST', body: payload }),
+
+  assistantStatus: () => apiRequest('/api/assistant/status'),
+  assistantChat: (payload) =>
+    apiRequest('/api/assistant/chat', { method: 'POST', body: payload }),
 }

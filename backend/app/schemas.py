@@ -424,3 +424,32 @@ class DigestResponse(BaseModel):
     title: str
     markdown: str
     plain_text: str
+
+
+class AssistantMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=2000)
+
+
+class AssistantChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=1500)
+    history: list[AssistantMessage] = Field(default_factory=list)
+    current_path: str | None = Field(default=None, max_length=200)
+
+
+class AssistantSource(BaseModel):
+    label: str
+    path: str
+
+
+class AssistantChatResponse(BaseModel):
+    reply: str
+    mode: Literal["llm", "workspace"]
+    provider: str
+    sources: list[AssistantSource] = Field(default_factory=list)
+
+
+class AssistantStatusOut(BaseModel):
+    mode: Literal["llm", "workspace"]
+    provider: str
+    label: str

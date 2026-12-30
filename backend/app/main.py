@@ -68,6 +68,7 @@ from app.services import (
 )
 from app.oauth import router as oauth_router
 from app.integrations import router as integrations_router
+from app.assistant import router as assistant_router
 
 AVATAR_PALETTE = [
     "#4F46E5",
@@ -105,6 +106,7 @@ app.add_middleware(
 
 app.include_router(oauth_router)
 app.include_router(integrations_router)
+app.include_router(assistant_router)
 
 
 # ---------------------------------------------------------------------------
