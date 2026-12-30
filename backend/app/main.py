@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 from datetime import timedelta
 
 from fastapi import Depends, FastAPI, HTTPException, Query, status
@@ -10,7 +11,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.auth import create_access_token, get_current_user, hash_password, verify_password
 from app.config import get_settings
-from app.database import ensure_utc, get_db, init_schema, utcnow
+from app.database import SessionLocal, ensure_utc, get_db, init_schema, utcnow
 from app.models import (
     Deliverable,
     Event,
@@ -69,6 +70,7 @@ from app.services import (
 from app.oauth import router as oauth_router
 from app.integrations import router as integrations_router
 from app.assistant import router as assistant_router
+from app.meetings import dispatch_due_meeting_reminders, router as meetings_router
 
 AVATAR_PALETTE = [
     "#4F46E5",
@@ -81,10 +83,28 @@ AVATAR_PALETTE = [
 ]
 
 
+async def _meeting_reminder_loop():
+    while True:
+        await asyncio.sleep(60)
+        db = SessionLocal()
+        try:
+            dispatch_due_meeting_reminders(db)
+        except Exception:
+            pass
+        finally:
+            db.close()
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_schema()
-    yield
+    task = asyncio.create_task(_meeting_reminder_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
 
 
 settings = get_settings()
@@ -107,6 +127,7 @@ app.add_middleware(
 app.include_router(oauth_router)
 app.include_router(integrations_router)
 app.include_router(assistant_router)
+app.include_router(meetings_router)
 
 
 # ---------------------------------------------------------------------------

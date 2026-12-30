@@ -59,7 +59,7 @@ def _callback_url(provider: str) -> str:
     return f"{base}/api/auth/oauth/{provider}/callback"
 
 
-def _build_authorize_url(provider: str, state: str) -> str:
+def _build_authorize_url(provider: str, state: str, *, include_calendar: bool = False) -> str:
     settings = get_settings()
     redirect_uri = _callback_url(provider)
     if provider == "google":
@@ -68,14 +68,21 @@ def _build_authorize_url(provider: str, state: str) -> str:
                 status_code=503,
                 detail="Google OAuth is not configured on the server yet (set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET).",
             )
+        scope = (
+            "openid email profile https://www.googleapis.com/auth/calendar.events"
+            if include_calendar
+            else "openid email profile"
+        )
         params = {
             "client_id": settings.google_client_id,
             "redirect_uri": redirect_uri,
             "response_type": "code",
-            "scope": "openid email profile",
+            "scope": scope,
             "state": state,
-            "prompt": "select_account",
+            "prompt": "consent" if include_calendar else "select_account",
         }
+        if include_calendar:
+            params["access_type"] = "offline"
         return f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}"
 
     if provider == "github":
@@ -96,7 +103,7 @@ def _build_authorize_url(provider: str, state: str) -> str:
 
 
 def _error_redirect(frontend_url: str, message: str, mode: str = "login") -> RedirectResponse:
-    dest = "/team" if mode == "link" else "/auth/callback"
+    dest = "/meetings" if mode == "calendar_link" else ("/team" if mode == "link" else "/auth/callback")
     return RedirectResponse(url=f"{frontend_url}{dest}#error={urlencode({'m': message})[2:]}")
 
 
@@ -230,6 +237,21 @@ def oauth_link_start(
     return OAuthLinkStartOut(auth_url=_build_authorize_url(provider, state))
 
 
+@router.post("/google/calendar-link-url", response_model=OAuthLinkStartOut)
+def google_calendar_link_start(
+    frontend_url: str | None = Query(default=None),
+    current_user: User = Depends(get_current_user),
+):
+    safe_fe = _resolve_safe_frontend_url(frontend_url)
+    state = create_oauth_state(
+        provider="google",
+        mode="calendar_link",
+        frontend_url=safe_fe,
+        user_id=current_user.id,
+    )
+    return OAuthLinkStartOut(auth_url=_build_authorize_url("google", state, include_calendar=True))
+
+
 @router.get("/{provider}/callback")
 def oauth_callback(
     provider: str,
@@ -268,7 +290,9 @@ def oauth_callback(
                     },
                 )
                 tok_res.raise_for_status()
-                access_token = tok_res.json().get("access_token")
+                tok_json = tok_res.json()
+                access_token = tok_json.get("access_token")
+                refresh_token = tok_json.get("refresh_token")
                 if not access_token:
                     return _error_redirect(frontend_url, "Google did not return an access token", mode)
 
@@ -281,6 +305,19 @@ def oauth_callback(
                 email = prof.get("email") or ""
                 if not email:
                     return _error_redirect(frontend_url, "Google account email is unavailable", mode)
+
+                if mode == "calendar_link" and link_user_id is not None:
+                    link_user = db.get(User, link_user_id)
+                    if not link_user:
+                        return _error_redirect(frontend_url, "Account not found", mode)
+                    link_user.google_id = link_user.google_id or str(prof["sub"])
+                    link_user.google_token_encrypted = encrypt_secret(access_token)
+                    if refresh_token:
+                        link_user.google_refresh_token_encrypted = encrypt_secret(refresh_token)
+                    if prof.get("picture") and not link_user.avatar_url:
+                        link_user.avatar_url = prof["picture"]
+                    db.commit()
+                    return RedirectResponse(url=f"{frontend_url}/meetings#calendar=connected")
 
                 user = _upsert_or_link_user(
                     db,

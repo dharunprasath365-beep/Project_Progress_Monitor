@@ -31,6 +31,8 @@ class User(Base):
     github_id: Mapped[str | None] = mapped_column(String(120), unique=True, index=True, nullable=True)
     github_username: Mapped[str] = mapped_column(String(100), default="", nullable=False)
     github_token_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    google_token_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    google_refresh_token_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     whatsapp_number: Mapped[str] = mapped_column(String(32), default="", nullable=False)
     bio: Mapped[str] = mapped_column(String(240), default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -210,3 +212,39 @@ class TeamInvite(Base):
     event: Mapped[Event | None] = relationship()
     created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
     used_by: Mapped[User | None] = relationship(foreign_keys=[used_by_id])
+
+
+class Meeting(Base):
+    __tablename__ = "meetings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    event_id: Mapped[int | None] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), nullable=True, index=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    title: Mapped[str] = mapped_column(String(180), nullable=False)
+    agenda: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    scheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    duration_minutes: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
+    meet_url: Mapped[str] = mapped_column(String(400), default="", nullable=False)
+    google_event_id: Mapped[str] = mapped_column(String(180), default="", nullable=False)
+    reminder_minutes_before: Mapped[int] = mapped_column(Integer, default=15, nullable=False)
+    reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="scheduled", nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    event: Mapped[Event | None] = relationship()
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    attendees: Mapped[list[MeetingAttendee]] = relationship(
+        back_populates="meeting", cascade="all, delete-orphan"
+    )
+
+
+class MeetingAttendee(Base):
+    __tablename__ = "meeting_attendees"
+    __table_args__ = (UniqueConstraint("meeting_id", "user_id", name="uq_meeting_attendee"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    meeting_id: Mapped[int] = mapped_column(ForeignKey("meetings.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+
+    meeting: Mapped[Meeting] = relationship(back_populates="attendees")
+    user: Mapped[User] = relationship()

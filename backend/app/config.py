@@ -72,6 +72,13 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_base_url: str = "https://api.openai.com/v1"
     openai_model: str = "gpt-4o-mini"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_from_name: str = "HackPulse"
+    meeting_cron_secret: str = ""
     environment: str = "development"
 
     @property
@@ -101,6 +108,10 @@ class Settings(BaseSettings):
         if self.openai_api_key.strip():
             return "openai"
         return "builtin"
+
+    @property
+    def smtp_enabled(self) -> bool:
+        return bool(self.smtp_host.strip() and self.smtp_user.strip() and self.smtp_password.strip())
 
     @property
     def db_info(self) -> dict[str, str]:

@@ -11,6 +11,7 @@ import {
   Trophy,
   UserCircle2,
   Users,
+  Video,
   X,
   Zap,
 } from 'lucide-react'
@@ -26,6 +27,7 @@ const NAV_ITEMS = [
   { to: '/feed', label: 'Progress Feed', icon: Activity },
   { to: '/events', label: 'Events & Tracks', icon: Trophy },
   { to: '/reminders', label: 'Reminders', icon: Bell, showBadge: true },
+  { to: '/meetings', label: 'Meetings', icon: Video },
   { to: '/praise', label: 'Praise & Board', icon: Award },
   { to: '/team', label: 'Team & Connect', icon: Users },
   { to: '/profile', label: 'My Profile', icon: UserCircle2 },

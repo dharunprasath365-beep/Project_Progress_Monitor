@@ -76,6 +76,8 @@ def ensure_schema_migrations() -> None:
         ("github_id", "VARCHAR(120)"),
         ("github_username", "VARCHAR(100) NOT NULL DEFAULT ''"),
         ("github_token_encrypted", "TEXT"),
+        ("google_token_encrypted", "TEXT"),
+        ("google_refresh_token_encrypted", "TEXT"),
         ("whatsapp_number", "VARCHAR(32) NOT NULL DEFAULT ''"),
     ]
     with engine.begin() as conn:

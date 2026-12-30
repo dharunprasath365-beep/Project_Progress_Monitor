@@ -416,3 +416,67 @@ def test_remove_event_member_and_delete_user(client: TestClient):
     assert client.get("/api/auth/me", headers=member_h).status_code == 401
     # Event itself stays preserved
     assert client.get(f"/api/events/{ev_id}", headers=lead_h).status_code == 200
+
+
+def test_meetings_schedule_email_builder_and_dispatch(client: TestClient):
+    from app.mailer import build_meeting_reminder_email
+
+    host_h, _host_id = _register_user(client, "Host Lead", "host@team.dev")
+    _guest_h, guest_id = _register_user(client, "Guest Dev", "guest@team.dev")
+
+    meta = client.get("/api/meetings/meta", headers=host_h)
+    assert meta.status_code == 200
+    assert "smtp_enabled" in meta.json()
+    assert "google_calendar_connected" in meta.json()
+
+    start_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+    created = client.post(
+        "/api/meetings",
+        headers=host_h,
+        json={
+            "title": "PPT Dry Run",
+            "agenda": "Walk through slides 1-14",
+            "scheduled_at": start_at.isoformat(),
+            "duration_minutes": 45,
+            "meet_url": "https://meet.google.com/abc-defg-hij",
+            "reminder_minutes_before": 15,
+            "attendee_ids": [guest_id],
+            "add_in_app_reminder": True,
+        },
+    )
+    assert created.status_code == 201, created.text
+    mid = created.json()["id"]
+    assert len(created.json()["attendees"]) == 2
+    assert created.json()["meet_url"] == "https://meet.google.com/abc-defg-hij"
+
+    # Linked in-app reminder should exist
+    rems = client.get("/api/reminders", headers=host_h).json()
+    assert any("PPT Dry Run" in r["title"] for r in rems)
+
+    # Email HTML & plain text formatting check
+    subj, txt, html_body = build_meeting_reminder_email(
+        title="PPT Dry Run",
+        scheduled_at=start_at,
+        duration_minutes=45,
+        meet_url="https://meet.google.com/abc-defg-hij",
+        agenda="Walk through slides 1-14",
+        event_title="AI Hack",
+        organizer_name="Host Lead",
+        app_url="https://example.com",
+    )
+    assert "PPT Dry Run" in subj
+    assert "https://meet.google.com/abc-defg-hij" in txt
+    assert "Join Google Meet" in html_body
+
+    # Manual send & dispatch gracefully report SMTP status when unconfigured
+    send_res = client.post(f"/api/meetings/{mid}/send-reminder", headers=host_h)
+    assert send_res.status_code == 200
+    assert send_res.json()["smtp_enabled"] is False
+
+    disp_res = client.post("/api/meetings/dispatch-reminders")
+    assert disp_res.status_code == 200
+    assert disp_res.json()["triggered_count"] == 1
+
+    # Complete & delete
+    assert client.patch(f"/api/meetings/{mid}", headers=host_h, json={"status": "completed"}).status_code == 200
+    assert client.delete(f"/api/meetings/{mid}", headers=host_h).status_code == 204

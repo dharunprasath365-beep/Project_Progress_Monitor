@@ -194,4 +194,23 @@ export const api = {
   assistantStatus: () => apiRequest('/api/assistant/status'),
   assistantChat: (payload) =>
     apiRequest('/api/assistant/chat', { method: 'POST', body: payload }),
+
+  googleCalendarLinkUrl: () => {
+    const qs = new URLSearchParams({ frontend_url: window.location.origin })
+    return apiRequest(`/api/auth/oauth/google/calendar-link-url?${qs.toString()}`, { method: 'POST' })
+  },
+  meetingsMeta: () => apiRequest('/api/meetings/meta'),
+  meetings: (eventId) =>
+    apiRequest(eventId ? `/api/meetings?event_id=${eventId}` : '/api/meetings'),
+  createMeeting: (payload) =>
+    apiRequest('/api/meetings', { method: 'POST', body: payload }).then((res) => {
+      window.dispatchEvent(new Event('hackpulse:reminders-changed'))
+      return res
+    }),
+  updateMeeting: (id, payload) =>
+    apiRequest(`/api/meetings/${id}`, { method: 'PATCH', body: payload }),
+  deleteMeeting: (id) =>
+    apiRequest(`/api/meetings/${id}`, { method: 'DELETE' }),
+  sendMeetingReminder: (id) =>
+    apiRequest(`/api/meetings/${id}/send-reminder`, { method: 'POST' }),
 }

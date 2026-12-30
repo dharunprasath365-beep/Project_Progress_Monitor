@@ -47,10 +47,13 @@ APP_GUIDE_SNIPPETS: list[tuple[tuple[str, ...], str, str, list[tuple[str, str]]]
         [("Team & Connect", "/team"), ("My Profile", "/profile")],
     ),
     (
-        ("calendar", "google calendar", "schedule", "export deadline"),
-        "Every event submission deadline (on the event detail header) and every open reminder (on **Reminders**) has a **Calendar** button that opens **Google Calendar** pre-filled with the title, time, and description so you can save it in one click.",
-        "Google Calendar",
-        [("Events & Tracks", "/events"), ("Reminders", "/reminders")],
+        ("calendar", "google calendar", "schedule", "export deadline", "meet", "google meet", "meeting"),
+        "Open **Meetings** from the sidebar to schedule team meetings with **Google Meet** links:\n"
+        "- Connect **Google Calendar** once to auto-generate real Google Meet links.\n"
+        "- Or click **Instant Meet** (`meet.google.com/new`) and paste the link.\n"
+        "- Set how many minutes before the meeting to send reminder emails (automatic via SMTP when configured on Render, or 1-click via **Gmail** / **WhatsApp**).",
+        "Meetings",
+        [("Meetings", "/meetings"), ("Reminders", "/reminders")],
     ),
     (
         ("dark", "light", "theme", "mode", "color"),

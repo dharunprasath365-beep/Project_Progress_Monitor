@@ -83,6 +83,7 @@ def user_to_brief(user: User | None) -> UserBrief | None:
         avatar_url=user.avatar_url or "",
         auth_provider=user.auth_provider or "email",
         google_connected=bool(user.google_id),
+        google_calendar_connected=bool(user.google_token_encrypted or user.google_refresh_token_encrypted),
         github_connected=bool(user.github_id),
         github_username=user.github_username or "",
         whatsapp_number=user.whatsapp_number or "",

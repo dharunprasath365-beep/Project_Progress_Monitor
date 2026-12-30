@@ -36,6 +36,7 @@ class UserBrief(BaseModel):
     avatar_url: str = ""
     auth_provider: str = "email"
     google_connected: bool = False
+    google_calendar_connected: bool = False
     github_connected: bool = False
     github_username: str = ""
     whatsapp_number: str = ""
@@ -456,3 +457,70 @@ class AssistantStatusOut(BaseModel):
     mode: Literal["llm", "workspace"]
     provider: str
     label: str
+
+
+MeetingStatus = Literal["scheduled", "completed", "cancelled"]
+
+
+class MeetingCreate(BaseModel):
+    event_id: int | None = None
+    title: str = Field(min_length=2, max_length=180)
+    agenda: str = Field(default="", max_length=2000)
+    scheduled_at: datetime
+    duration_minutes: int = Field(default=30, ge=15, le=480)
+    meet_url: str = Field(default="", max_length=400)
+    reminder_minutes_before: int = Field(default=15, ge=0, le=10080)
+    attendee_ids: list[int] = Field(default_factory=list)
+    auto_generate_meet: bool = False
+    add_in_app_reminder: bool = True
+
+
+class MeetingUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=2, max_length=180)
+    agenda: str | None = Field(default=None, max_length=2000)
+    scheduled_at: datetime | None = None
+    duration_minutes: int | None = Field(default=None, ge=15, le=480)
+    meet_url: str | None = Field(default=None, max_length=400)
+    reminder_minutes_before: int | None = Field(default=None, ge=0, le=10080)
+    attendee_ids: list[int] | None = None
+    status: MeetingStatus | None = None
+
+
+class MeetingOut(BaseModel):
+    id: int
+    event_id: int | None = None
+    event_title: str | None = None
+    created_by: UserBrief | None = None
+    title: str
+    agenda: str
+    scheduled_at: datetime
+    duration_minutes: int
+    meet_url: str
+    google_event_id: str = ""
+    reminder_minutes_before: int
+    reminder_sent_at: datetime | None = None
+    status: str
+    attendees: list[UserBrief] = Field(default_factory=list)
+    is_upcoming: bool = True
+    is_live: bool = False
+    created_at: datetime
+
+
+class MeetingsMetaOut(BaseModel):
+    smtp_enabled: bool
+    google_calendar_connected: bool
+    google_oauth_enabled: bool
+
+
+class MeetingReminderSendOut(BaseModel):
+    sent_count: int
+    failed_count: int = 0
+    smtp_enabled: bool
+    message: str
+
+
+class MeetingDispatchResultOut(BaseModel):
+    checked_count: int
+    triggered_count: int
+    emails_sent: int
+    smtp_enabled: bool
