@@ -979,7 +979,7 @@ def build_overview(db: Session, current_user: User) -> DashboardOverview:
         open_reminders_count=len(open_reminders),
         overdue_reminders_count=overdue_count,
         praise_count=total_praises,
-        upcoming_events=event_summaries[:6],
+        upcoming_events=event_summaries,
         due_soon_deliverables=due_soon_deliverables,
         recent_updates=recent_updates,
         recent_praises=[praise_to_out(p) for p in praises],
