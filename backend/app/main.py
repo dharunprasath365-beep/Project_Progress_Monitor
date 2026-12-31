@@ -84,6 +84,7 @@ from app.meetings import dispatch_due_meeting_reminders, router as meetings_rout
 from app.leadership import router as leadership_router
 from app.url_extractor import extract_event_from_url
 from app.avatar_utils import decode_and_sanitize_avatar
+from app.games import router as games_router
 
 AVATAR_PALETTE = [
     "#4F46E5",
@@ -142,6 +143,7 @@ app.include_router(integrations_router)
 app.include_router(assistant_router)
 app.include_router(meetings_router)
 app.include_router(leadership_router)
+app.include_router(games_router)
 
 
 @app.middleware("http")

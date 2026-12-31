@@ -839,3 +839,36 @@ class AdminPlatformAnalyticsOut(BaseModel):
     total_open_blockers: int
     total_leadership_transfers: int
     teams: list[AdminTeamOverviewRow] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Team Break Mini-Games Schemas
+# ---------------------------------------------------------------------------
+GameKey = Literal["reaction", "memory", "trivia", "scramble"]
+
+
+class GameScoreCreate(BaseModel):
+    game_key: GameKey
+    score: int = Field(ge=0, le=5000)
+    detail: str = Field(default="", max_length=120)
+
+
+class GameScoreEntry(BaseModel):
+    id: int
+    game_key: GameKey
+    user: UserBrief
+    score: int
+    detail: str
+    created_at: datetime
+
+
+class GameLeaderboardOut(BaseModel):
+    game_key: GameKey
+    lower_is_better: bool = False
+    unit: str
+    entries: list[GameScoreEntry] = Field(default_factory=list)
+
+
+class GamesOverviewOut(BaseModel):
+    leaderboards: list[GameLeaderboardOut] = Field(default_factory=list)
+    recent_plays: list[GameScoreEntry] = Field(default_factory=list)

@@ -15,6 +15,7 @@ import TeamPage from './pages/TeamPage'
 import ProfilePage from './pages/ProfilePage'
 import MeetingsPage from './pages/MeetingsPage'
 import LeadershipPage from './pages/LeadershipPage'
+import GamesPage from './pages/GamesPage'
 import { PrivacyPolicyPage, TermsPage } from './pages/LegalPages'
 
 function ProtectedRoute({ children }) {
@@ -72,6 +73,7 @@ export default function App() {
                 <Route path="/reminders" element={<RemindersPage />} />
                 <Route path="/meetings" element={<MeetingsPage />} />
                 <Route path="/praise" element={<PraisePage />} />
+                <Route path="/games" element={<GamesPage />} />
                 <Route path="/leadership" element={<LeadershipPage />} />
                 <Route path="/team" element={<TeamPage />} />
                 <Route path="/profile" element={<ProfilePage />} />

@@ -416,3 +416,16 @@ class AnnouncementRead(Base):
 
     announcement: Mapped[TeamAnnouncement] = relationship(back_populates="reads")
     user: Mapped[User] = relationship()
+
+
+class GameScore(Base):
+    __tablename__ = "game_scores"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    game_key: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    score: Mapped[int] = mapped_column(Integer, nullable=False)
+    detail: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+    user: Mapped[User] = relationship()

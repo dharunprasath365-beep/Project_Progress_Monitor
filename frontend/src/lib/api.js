@@ -281,4 +281,9 @@ export const api = {
 
   leadershipAnalytics: (teamId) => apiRequest(`/api/teams/${teamId}/analytics`),
   adminPlatformAnalytics: () => apiRequest('/api/leadership/admin/analytics'),
+
+  // Team Break Mini-Games
+  gamesLeaderboard: () => apiRequest('/api/games/leaderboard'),
+  submitGameScore: (payload) =>
+    apiRequest('/api/games/scores', { method: 'POST', body: payload }),
 }
