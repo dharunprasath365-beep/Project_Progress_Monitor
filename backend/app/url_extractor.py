@@ -12,9 +12,9 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 from fastapi import HTTPException, status
 
-MAX_FETCH_BYTES = 512 * 1024  # 512 KB
+MAX_FETCH_BYTES = 768 * 1024  # 768 KB (Next.js __NEXT_DATA__ pages can be ~300-600 KB)
 MAX_REDIRECTS = 4
-FETCH_TIMEOUT = 8.0
+FETCH_TIMEOUT = 9.0
 
 HOST_ORGANIZERS = {
     "devpost.com": "Devpost",
@@ -37,12 +37,43 @@ HOST_ORGANIZERS = {
     "dl.acm.org": "ACM",
     "springer.com": "Springer",
     "github.com": "GitHub",
+    "townscript.com": "Townscript",
+    "konfhub.com": "KonfHub",
 }
 
-SITE_SUFFIX_RE = re.compile(
-    r"\s*[\|\-–—]\s*(Devpost|Unstop|Devfolio|DoraHacks|Kaggle|Eventbrite|Luma|Meetup|arXiv|OpenReview|HackerEarth|ETHGlobal|GitHub|MLH).*$",
+PLATFORM_NAMES = {
+    "unstop",
+    "devpost",
+    "devfolio",
+    "dorahacks",
+    "kaggle",
+    "eventbrite",
+    "luma",
+    "meetup",
+    "arxiv",
+    "openreview",
+    "hackerearth",
+    "ethglobal",
+    "github",
+    "mlh",
+    "major league hacking",
+    "townscript",
+    "konfhub",
+    "dare2compete",
+}
+
+PLATFORM_PART_RE = re.compile(
+    r"^(?:(?:register\s+(?:now|on|for)\s+)?(?:unstop|dare2compete|devpost|devfolio|dorahacks|kaggle|eventbrite|luma|meetup|arxiv|openreview|hackerearth|ethglobal|github|mlh|townscript|konfhub)|competitions?(?:\s*&\s*hackathons?)?|hackathons?(?:\s*&\s*competitions?)?|home|official\s+page)$",
     re.IGNORECASE,
 )
+
+BOILERPLATE_DESC_RE = re.compile(
+    r"^(?:discover\s+hackathons|explore\s+competitions|sign\s+in\s+to|log\s+in\s+to|create\s+an\s+account|cookies?\s+|javascript\s+is\s+required|unstop\s*[-–—]\s*connecting\s+talent)",
+    re.IGNORECASE,
+)
+
+HTML_TAG_RE = re.compile(r"<[^>]+>")
+BLOCK_TAG_RE = re.compile(r"</?(?:p|div|br|li|h[1-6]|tr)[^>]*>", re.IGNORECASE)
 
 GITHUB_REPO_LINK_RE = re.compile(
     r"^https?://(?:www\.)?github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:/|$|\?|#)",
@@ -57,11 +88,19 @@ DECK_LINK_RE = re.compile(
     re.IGNORECASE,
 )
 DATE_HINT_RE = re.compile(
-    r"(?:deadline|submit(?:ting)?\s+by|submission(?:s)?\s+(?:close|due|end)|ends?\s+on|due\s+date)"
-    r"[:\s\-]{0,6}"
+    r"(?:deadline|submit(?:ting)?\s+by|submission(?:s)?\s+(?:close|due|end)|registration\s+(?:deadline|closes|ends)|ends?\s+on|due\s+date)"
+    r"[:\s\-]{0,8}"
     r"(\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)?"
     r"|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}"
     r"|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?,?\s+\d{4})",
+    re.IGNORECASE,
+)
+VENUE_LABEL_RE = re.compile(
+    r"(?:^|[\n\r|•·])\s*(?:venue|location|where|event\s+mode|mode)\s*[:\-–]\s*([^\n\r|•·]{2,90})",
+    re.IGNORECASE,
+)
+UNSTOP_ID_RE = re.compile(
+    r"^/(?:hackathons|competitions|workshops|conferences|events|quizzes|college-fests|scholarships|internships)/[^?#]*?-(\d{4,12})(?:[/?#]|$)",
     re.IGNORECASE,
 )
 
@@ -83,6 +122,41 @@ IGNORED_GH_OWNERS = {
     "explore",
     "security",
 }
+
+EVENT_LD_TYPES = {
+    "event",
+    "hackathon",
+    "businessevent",
+    "educationevent",
+    "socialevent",
+    "screeningevent",
+    "exhibitionevent",
+    "literaryevent",
+    "scholarlyarticle",
+    "competition",
+    "sports_event",
+    "sportsevent",
+}
+
+SKIP_LD_TYPES = {
+    "website",
+    "webpage",
+    "organization",
+    "breadcrumblist",
+    "searchaction",
+    "person",
+    "sitenavigationelement",
+    "listitem",
+}
+
+
+def _strip_html(raw: str | None) -> str:
+    if not raw:
+        return ""
+    text = BLOCK_TAG_RE.sub(" ", raw)
+    text = HTML_TAG_RE.sub(" ", text)
+    text = html_lib.unescape(text)
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def _is_public_ip(ip_str: str) -> bool:
@@ -139,7 +213,6 @@ def validate_public_http_url(raw_url: str, *, resolve_dns: bool = True) -> str:
             detail="Private or local URLs cannot be fetched",
         )
 
-    # Reject literal private/loopback IP addresses even when DNS check is skipped in tests.
     try:
         literal_ip = ipaddress.ip_address(host)
         if not _is_public_ip(str(literal_ip)):
@@ -175,13 +248,14 @@ def validate_public_http_url(raw_url: str, *, resolve_dns: bool = True) -> str:
     return url
 
 
-def _fetch_html_safely(url: str) -> tuple[str, str, str | None]:
-    """Fetch public HTML with SSRF checks on every redirect and bounded response size."""
+def _fetch_safely(url: str, *, accept: str = "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.5") -> tuple[str, str, int, str | None]:
+    """Fetch public HTTP resource with SSRF validation on every redirect and bounded size."""
     headers = {
         "User-Agent": (
-            "Mozilla/5.0 (compatible; HackPulseBot/1.0; +https://project-progress-monitor-one.vercel.app)"
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         ),
-        "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.5",
+        "Accept": accept,
         "Accept-Language": "en-US,en;q=0.9",
     }
     current = validate_public_http_url(url, resolve_dns=True)
@@ -191,7 +265,7 @@ def _fetch_html_safely(url: str) -> tuple[str, str, str | None]:
                 if resp.status_code in {301, 302, 303, 307, 308}:
                     loc = resp.headers.get("location")
                     if not loc:
-                        return "", current, "Redirect missing target location."
+                        return "", current, resp.status_code, "Redirect missing target location."
                     next_url = urljoin(current, loc)
                     current = validate_public_http_url(next_url, resolve_dns=True)
                     continue
@@ -200,6 +274,7 @@ def _fetch_html_safely(url: str) -> tuple[str, str, str | None]:
                     return (
                         "",
                         current,
+                        resp.status_code,
                         f"Site returned HTTP {resp.status_code}; filled details from URL structure instead.",
                     )
 
@@ -208,6 +283,7 @@ def _fetch_html_safely(url: str) -> tuple[str, str, str | None]:
                     return (
                         "",
                         current,
+                        resp.status_code,
                         "URL does not point to an HTML event page; filled details from URL structure instead.",
                     )
 
@@ -224,9 +300,9 @@ def _fetch_html_safely(url: str) -> tuple[str, str, str | None]:
                     text = b"".join(chunks).decode(charset, errors="replace")
                 except LookupError:
                     text = b"".join(chunks).decode("utf-8", errors="replace")
-                return text, current, None
+                return text, current, resp.status_code, None
 
-    return "", current, "Too many redirects; filled details from URL structure instead."
+    return "", current, 302, "Too many redirects; filled details from URL structure instead."
 
 
 class _PageMetadataParser(HTMLParser):
@@ -235,26 +311,48 @@ class _PageMetadataParser(HTMLParser):
         self.meta: dict[str, str] = {}
         self.title_parts: list[str] = []
         self._in_title = False
+        self.h1_list: list[str] = []
+        self._in_h1 = False
+        self._h1_parts: list[str] = []
+        self.paragraphs: list[str] = []
+        self._in_p = False
+        self._p_parts: list[str] = []
         self.json_ld_blocks: list[str] = []
         self._in_ld_json = False
         self._ld_parts: list[str] = []
+        self.next_data_blocks: list[str] = []
+        self._in_next_data = False
+        self._next_parts: list[str] = []
         self.links: list[str] = []
         self.text_parts: list[str] = []
         self._skip_depth = 0
+        self._in_chrome_depth = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         t = tag.lower()
         attr_map = {k.lower(): (v or "") for k, v in attrs}
-        if t == "title":
+        if t in {"header", "nav", "footer"}:
+            self._in_chrome_depth += 1
+        elif t == "title":
             self._in_title = True
+        elif t == "h1" and len(self.h1_list) < 5:
+            self._in_h1 = True
+            self._h1_parts = []
+        elif t == "p" and self._in_chrome_depth == 0 and len(self.paragraphs) < 12:
+            self._in_p = True
+            self._p_parts = []
         elif t == "script":
             stype = attr_map.get("type", "").lower()
+            sid = attr_map.get("id", "").lower()
             if "ld+json" in stype:
                 self._in_ld_json = True
                 self._ld_parts = []
+            elif sid == "__next_data__" or ("json" in stype and sid):
+                self._in_next_data = True
+                self._next_parts = []
             else:
                 self._skip_depth += 1
-        elif t in {"style", "noscript"}:
+        elif t in {"style", "noscript", "svg"}:
             self._skip_depth += 1
         elif t == "meta":
             key = (attr_map.get("property") or attr_map.get("name") or "").lower().strip()
@@ -268,25 +366,48 @@ class _PageMetadataParser(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         t = tag.lower()
-        if t == "title":
+        if t in {"header", "nav", "footer"} and self._in_chrome_depth > 0:
+            self._in_chrome_depth -= 1
+        elif t == "title":
             self._in_title = False
+        elif t == "h1" and self._in_h1:
+            self._in_h1 = False
+            txt = re.sub(r"\s+", " ", html_lib.unescape("".join(self._h1_parts))).strip()
+            if txt:
+                self.h1_list.append(txt)
+        elif t == "p" and self._in_p:
+            self._in_p = False
+            txt = re.sub(r"\s+", " ", html_lib.unescape("".join(self._p_parts))).strip()
+            if len(txt) >= 35 and not BOILERPLATE_DESC_RE.match(txt):
+                self.paragraphs.append(txt)
         elif t == "script":
             if self._in_ld_json:
                 self._in_ld_json = False
                 block = "".join(self._ld_parts).strip()
                 if block:
                     self.json_ld_blocks.append(block)
+            elif self._in_next_data:
+                self._in_next_data = False
+                block = "".join(self._next_parts).strip()
+                if block:
+                    self.next_data_blocks.append(block)
             elif self._skip_depth > 0:
                 self._skip_depth -= 1
-        elif t in {"style", "noscript"} and self._skip_depth > 0:
+        elif t in {"style", "noscript", "svg"} and self._skip_depth > 0:
             self._skip_depth -= 1
 
     def handle_data(self, data: str) -> None:
         if self._in_title:
             self.title_parts.append(data)
+        if self._in_h1:
+            self._h1_parts.append(data)
+        if self._in_p:
+            self._p_parts.append(data)
         if self._in_ld_json:
             self._ld_parts.append(data)
-        elif self._skip_depth == 0 and len(self.text_parts) < 400:
+        elif self._in_next_data:
+            self._next_parts.append(data)
+        elif self._skip_depth == 0 and len(self.text_parts) < 500:
             stripped = data.strip()
             if stripped:
                 self.text_parts.append(stripped)
@@ -313,13 +434,109 @@ def _flatten_json_ld(blocks: list[str]) -> list[dict]:
     return items
 
 
+def _find_next_data_event(blocks: list[str]) -> dict:
+    """Heuristically extract event title, description, dates, organizer & venue from Next.js JSON."""
+    extracted: dict[str, str | None] = {}
+    best_score = 0
+
+    def _walk(node, depth: int = 0) -> None:
+        nonlocal best_score, extracted
+        if depth > 9:
+            return
+        if isinstance(node, list):
+            for item in node[:20]:
+                _walk(item, depth + 1)
+            return
+        if not isinstance(node, dict):
+            return
+
+        title = node.get("name") or node.get("title") or node.get("event_name")
+        desc = (
+            node.get("description")
+            or node.get("desc")
+            or node.get("details")
+            or node.get("tagline")
+            or node.get("summary")
+        )
+        start = node.get("start_at") or node.get("starts_at") or node.get("startDate") or node.get("start_date")
+        end = node.get("end_at") or node.get("ends_at") or node.get("endDate") or node.get("end_date")
+        venue = ""
+        if isinstance(node.get("is_online"), bool):
+            if node["is_online"]:
+                venue = "Online"
+        geo = node.get("geo_address_json") or node.get("geo_address_info")
+        if isinstance(geo, dict):
+            parts = [geo.get("full_address"), geo.get("address"), geo.get("city"), geo.get("country")]
+            joined = ", ".join(p.strip() for p in parts if isinstance(p, str) and p.strip())
+            if joined:
+                venue = joined
+        if not venue:
+            loc = node.get("location") or node.get("venue")
+            if isinstance(loc, str) and loc.strip():
+                venue = loc.strip()
+            elif isinstance(loc, dict):
+                parts = [loc.get("name"), loc.get("city"), loc.get("address")]
+                joined = ", ".join(p.strip() for p in parts if isinstance(p, str) and p.strip())
+                if joined:
+                    venue = joined
+        if not venue and isinstance(node.get("city"), str) and node["city"].strip():
+            venue = node["city"].strip()
+        if not venue and isinstance(node.get("mode"), str) and node["mode"].strip():
+            venue = node["mode"].strip().title()
+        if not venue and isinstance(node.get("region"), str) and node["region"].strip():
+            reg = node["region"].strip().lower()
+            venue = "Online" if reg == "online" else ("Hybrid" if reg == "hybrid" else reg.title())
+
+        if isinstance(title, str) and len(title.strip()) >= 3 and (desc or start or end or venue):
+            clean_t = _strip_html(title)
+            if clean_t.lower() not in PLATFORM_NAMES:
+                score = 2
+                if isinstance(desc, str) and len(_strip_html(desc)) >= 20:
+                    score += 3
+                if start or end:
+                    score += 2
+                if venue:
+                    score += 2
+                if score > best_score:
+                    best_score = score
+                    org = ""
+                    raw_org = node.get("organization") or node.get("organisation") or node.get("organizer")
+                    if isinstance(raw_org, dict):
+                        org = str(raw_org.get("name") or "").strip()
+                    elif isinstance(raw_org, str):
+                        org = raw_org.strip()
+                    elif isinstance(node.get("org_name"), str):
+                        org = node["org_name"].strip()
+                    elif isinstance(node.get("hosts"), list) and node["hosts"] and isinstance(node["hosts"][0], dict):
+                        org = str(node["hosts"][0].get("name") or "").strip()
+
+                    extracted = {
+                        "title": clean_t[:160],
+                        "description": _strip_html(desc)[:1000] if isinstance(desc, str) else "",
+                        "organizer": org[:140],
+                        "venue": _strip_html(venue)[:140],
+                        "start": str(start) if start else None,
+                        "end": str(end) if end else None,
+                    }
+
+        for val in node.values():
+            if isinstance(val, (dict, list)):
+                _walk(val, depth + 1)
+
+    for raw in blocks:
+        try:
+            _walk(json.loads(raw))
+        except (ValueError, TypeError):
+            continue
+    return extracted
+
+
 def _parse_datetime_string(raw: str | None) -> datetime | None:
     if not raw:
         return None
     s = raw.strip().replace("Sept ", "Sep ").replace("Sept.", "Sep.")
     if not s:
         return None
-    # ISO 8601
     try:
         dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
         if dt.tzinfo is None:
@@ -327,7 +544,6 @@ def _parse_datetime_string(raw: str | None) -> datetime | None:
         return dt.astimezone(timezone.utc)
     except ValueError:
         pass
-    # Common textual formats
     for fmt in (
         "%b %d, %Y",
         "%B %d, %Y",
@@ -359,10 +575,38 @@ def _host_to_organizer(host: str) -> str:
 
 def _title_from_url(url: str) -> str:
     parts = urlsplit(url)
-    segs = [s for s in parts.path.split("/") if s and s not in {"events", "event", "hackathons", "hackathon", "competitions", "competition", "challenges", "c", "p", "read", "project", "abs"}]
+    segs = [
+        s
+        for s in parts.path.split("/")
+        if s
+        and s.lower()
+        not in {
+            "events",
+            "event",
+            "hackathons",
+            "hackathon",
+            "competitions",
+            "competition",
+            "challenges",
+            "c",
+            "p",
+            "read",
+            "project",
+            "abs",
+            "workshops",
+            "quizzes",
+            "college-fests",
+        }
+    ]
     if not segs:
         return _host_to_organizer(parts.hostname or "")
-    candidate = segs[-1] if len(segs) == 1 else (segs[1] if parts.hostname and "github.com" in parts.hostname.lower() else segs[0])
+    candidate = (
+        segs[-1]
+        if len(segs) == 1
+        else (segs[1] if parts.hostname and "github.com" in parts.hostname.lower() else segs[0])
+    )
+    # Strip trailing numeric IDs (e.g. unstop slug-1234567)
+    candidate = re.sub(r"-\d{4,12}$", "", candidate)
     candidate = re.sub(r"[-_]+", " ", candidate).strip()
     candidate = re.sub(r"\.\w+$", "", candidate)
     return candidate.title()[:160]
@@ -375,7 +619,19 @@ def _classify_event_type(url: str, title: str, description: str, ld_types: set[s
     if (
         any(d in host for d in ("arxiv.org", "openreview.net", "overleaf.com", "ieee.org", "dl.acm.org", "springer.com"))
         or "scholarlyarticle" in ld_types
-        or any(k in blob for k in ("paper presentation", "research paper", "call for papers", "symposium", "journal", "manuscript", "abstract submission", "conference paper"))
+        or any(
+            k in blob
+            for k in (
+                "paper presentation",
+                "research paper",
+                "call for papers",
+                "symposium",
+                "journal",
+                "manuscript",
+                "abstract submission",
+                "conference paper",
+            )
+        )
     ):
         return "paper"
     if (
@@ -393,37 +649,59 @@ def _classify_event_type(url: str, title: str, description: str, ld_types: set[s
 
 def _extract_location(ld_event: dict | None, text_blob: str) -> str:
     if ld_event:
+        mode = str(ld_event.get("eventAttendanceMode") or "").lower()
         loc = ld_event.get("location")
         if isinstance(loc, list) and loc:
             loc = loc[0]
         if isinstance(loc, str) and loc.strip():
-            return loc.strip()[:140]
+            return _strip_html(loc)[:140]
         if isinstance(loc, dict):
             ltype = str(loc.get("@type") or "").lower()
             if "virtuallocation" in ltype:
-                return "Online"
-            name = str(loc.get("name") or "").strip()
+                return "Hybrid" if "mixed" in mode else "Online"
+            name = _strip_html(str(loc.get("name") or ""))
             addr = loc.get("address")
             city = ""
             if isinstance(addr, str):
-                city = addr.strip()
+                city = _strip_html(addr)
             elif isinstance(addr, dict):
                 city = ", ".join(
-                    p for p in [addr.get("addressLocality"), addr.get("addressCountry")] if isinstance(p, str) and p.strip()
+                    p.strip()
+                    for p in [
+                        addr.get("streetAddress"),
+                        addr.get("addressLocality"),
+                        addr.get("addressRegion"),
+                        addr.get("addressCountry"),
+                    ]
+                    if isinstance(p, str) and p.strip()
                 )
-            combined = " · ".join(p for p in [name, city] if p)
+            combined = " · ".join(p for p in [name, city] if p and p.lower() not in name.lower())
+            if not combined:
+                combined = name or city
             if combined:
-                return combined[:140]
-        mode = str(ld_event.get("eventAttendanceMode") or "").lower()
+                return f"{combined} (Hybrid)"[:140] if "mixed" in mode and "hybrid" not in combined.lower() else combined[:140]
         if "online" in mode:
             return "Online"
         if "mixed" in mode:
             return "Hybrid"
+        if "offline" in mode:
+            return "In-Person"
+
+    # Explicit labeled venue/location/mode in visible text
+    m = VENUE_LABEL_RE.search(text_blob)
+    if m:
+        candidate = re.sub(r"\s+", " ", m.group(1)).strip(" ,;:-")
+        if 2 <= len(candidate) <= 90 and not re.search(r"^(?:http|sign\s+in|log\s+in|click)", candidate, re.IGNORECASE):
+            return candidate
 
     low = text_blob.lower()
-    if "hybrid" in low:
+    if re.search(r"\bhybrid(?:\s+(?:event|mode|hackathon|format|conference))?\b", low):
         return "Hybrid"
-    if any(k in low for k in ("online event", "virtual event", "fully online", "mode: online", "venue: online")):
+    if re.search(r"\b(?:online|virtual)\s+(?:event|hackathon|competition|conference|mode|format|edition|challenge|round)\b", low) or re.search(r"\b(?:fully|100%)\s+(?:online|virtual)\b", low):
+        return "Online"
+    if re.search(r"\b(?:in[\s\-]person|offline)\s+(?:event|hackathon|competition|conference|mode|format|venue)\b", low) or re.search(r"\bon[\s\-]campus\b", low):
+        return "In-Person"
+    if re.search(r"\b(?:online|virtual)\b", low) and not re.search(r"\b(?:offline|in[\s\-]person)\b", low):
         return "Online"
     return ""
 
@@ -431,30 +709,49 @@ def _extract_location(ld_event: dict | None, text_blob: str) -> str:
 def _pick_ld_primary(ld_items: list[dict]) -> tuple[dict | None, set[str]]:
     ld_types: set[str] = set()
     preferred: dict | None = None
-    fallback: dict | None = None
     for item in ld_items:
         raw_type = item.get("@type")
         types = [raw_type] if isinstance(raw_type, str) else (raw_type if isinstance(raw_type, list) else [])
-        norm = [str(t).lower() for t in types if t]
+        norm = [str(t).lower().split("/")[-1] for t in types if t]
         ld_types.update(norm)
-        if any(k in t for t in norm for k in ("event", "hackathon", "scholarlyarticle", "competition")):
+        if any(t in SKIP_LD_TYPES for t in norm) and not any(t in EVENT_LD_TYPES for t in norm):
+            continue
+        if any(t in EVENT_LD_TYPES or "event" in t for t in norm):
             if preferred is None:
                 preferred = item
-        elif fallback is None and (item.get("name") or item.get("headline")):
-            fallback = item
-    return preferred or fallback, ld_types
+    return preferred, ld_types
 
 
 def _clean_title(raw: str) -> str:
-    t = html_lib.unescape(raw or "").strip()
-    t = re.sub(r"\s+", " ", t)
-    cleaned = SITE_SUFFIX_RE.sub("", t).strip(" -|–—")
-    return (cleaned or t)[:160]
+    t = _strip_html(raw)
+    if not t:
+        return ""
+    # Split on common title separators and drop platform-only segments (prefix or suffix)
+    parts = [p.strip(" -|–—·:") for p in re.split(r"\s*[\|–—·]\s*|\s+-\s+", t) if p.strip(" -|–—·:")]
+    kept = [p for p in parts if not PLATFORM_PART_RE.match(p)]
+    if kept:
+        # Prefer the longest informative segment if multiple remain (e.g., "Smart India Hackathon 2027")
+        result = kept[0] if len(kept[0]) >= 10 else max(kept, key=len)
+    else:
+        result = t
+    return result[:160]
+
+
+def _is_good_title(candidate: str) -> bool:
+    c = (candidate or "").strip()
+    if len(c) < 3:
+        return False
+    return c.lower() not in PLATFORM_NAMES and not PLATFORM_PART_RE.match(c)
+
+
+def _is_good_description(candidate: str) -> bool:
+    c = (candidate or "").strip()
+    return len(c) >= 20 and not BOILERPLATE_DESC_RE.match(c)
 
 
 def _extract_related_links(page_url: str, anchors: list[str]) -> dict[str, str]:
     found = {"repo_url": "", "deck_url": "", "paper_url": ""}
-    candidates = [page_url] + [urljoin(page_url, href) for href in anchors[:120]]
+    candidates = [page_url] + [urljoin(page_url, href) for href in anchors[:140]]
     for raw in candidates:
         parts = urlsplit(raw)
         if parts.scheme.lower() not in {"http", "https"}:
@@ -470,87 +767,21 @@ def _extract_related_links(page_url: str, anchors: list[str]) -> dict[str, str]:
     return found
 
 
-def extract_metadata_from_html(url: str, html_text: str, warning: str | None = None) -> dict:
-    """Parse HTML/JSON-LD/OG tags and return normalized Event fields."""
-    parser = _PageMetadataParser()
-    if html_text:
-        try:
-            parser.feed(html_text)
-        except Exception:
-            pass
-
-    ld_items = _flatten_json_ld(parser.json_ld_blocks)
-    ld_primary, ld_types = _pick_ld_primary(ld_items)
-
-    # Title
-    title_raw = ""
-    if ld_primary:
-        title_raw = str(ld_primary.get("name") or ld_primary.get("headline") or "")
-    if not title_raw:
-        title_raw = (
-            parser.meta.get("og:title")
-            or parser.meta.get("twitter:title")
-            or "".join(parser.title_parts)
-        )
-    title = _clean_title(title_raw) or _title_from_url(url)
-
-    # Description
-    desc_raw = ""
-    if ld_primary and isinstance(ld_primary.get("description"), str):
-        desc_raw = ld_primary["description"]
-    if not desc_raw:
-        desc_raw = (
-            parser.meta.get("og:description")
-            or parser.meta.get("description")
-            or parser.meta.get("twitter:description")
-            or ""
-        )
-    description = re.sub(r"\s+", " ", html_lib.unescape(desc_raw)).strip()[:1000]
-
-    # Organizer
-    organizer = ""
-    if ld_primary:
-        org = ld_primary.get("organizer") or ld_primary.get("publisher")
-        if isinstance(org, list) and org:
-            org = org[0]
-        if isinstance(org, dict):
-            organizer = str(org.get("name") or "").strip()
-        elif isinstance(org, str):
-            organizer = org.strip()
-    if not organizer:
-        organizer = (
-            parser.meta.get("og:site_name")
-            or parser.meta.get("author")
-            or _host_to_organizer(urlsplit(url).hostname or "")
-        )
-    organizer = organizer[:140]
-
-    # Dates
-    deadline_dt: datetime | None = None
-    event_dt: datetime | None = None
-    if ld_primary:
-        event_dt = _parse_datetime_string(str(ld_primary.get("startDate") or ""))
-        deadline_dt = _parse_datetime_string(str(ld_primary.get("endDate") or ""))
-        if deadline_dt is None and event_dt is not None:
-            deadline_dt = event_dt
-
-    if deadline_dt is None:
-        for key in ("event:end_time", "event:start_time", "article:expiration_time", "article:published_time"):
-            dt = _parse_datetime_string(parser.meta.get(key))
-            if dt is not None:
-                deadline_dt = dt
-                break
-
-    page_text = " ".join(parser.text_parts)
-    if deadline_dt is None:
-        m = DATE_HINT_RE.search(f"{description} {page_text}")
-        if m:
-            deadline_dt = _parse_datetime_string(m.group(1))
-
-    venue = _extract_location(ld_primary, f"{description} {page_text}")
-    event_type = _classify_event_type(url, title, description, ld_types)
-    related = _extract_related_links(url, parser.links)
-
+def _build_result(
+    *,
+    url: str,
+    title: str,
+    event_type: str,
+    organizer: str,
+    description: str,
+    venue: str,
+    deadline_dt: datetime | None,
+    event_dt: datetime | None,
+    repo_url: str = "",
+    deck_url: str = "",
+    paper_url: str = "",
+    warning: str | None = None,
+) -> dict:
     now = datetime.now(timezone.utc)
     event_status = "active"
     stage = "Ideation"
@@ -565,21 +796,21 @@ def extract_metadata_from_html(url: str, html_text: str, warning: str | None = N
 
     result = {
         "event_url": url[:500],
-        "title": title,
+        "title": title[:160],
         "event_type": event_type,
-        "organizer": organizer,
-        "description": description,
-        "venue": venue,
+        "organizer": organizer[:140],
+        "description": description[:1000],
+        "venue": venue[:140],
         "submission_deadline": deadline_dt.isoformat() if deadline_dt else None,
         "event_date": event_dt.isoformat() if event_dt else None,
         "status": event_status,
         "stage": stage,
-        "repo_url": related["repo_url"],
-        "deck_url": related["deck_url"],
-        "paper_url": related["paper_url"],
+        "repo_url": repo_url[:400],
+        "deck_url": deck_url[:400],
+        "paper_url": paper_url[:400],
         "warning": warning,
     }
-    extracted = [
+    result["extracted_fields"] = [
         k
         for k in (
             "title",
@@ -596,18 +827,218 @@ def extract_metadata_from_html(url: str, html_text: str, warning: str | None = N
         )
         if result.get(k)
     ]
-    result["extracted_fields"] = extracted
     return result
+
+
+def parse_unstop_api_payload(url: str, payload: dict) -> dict | None:
+    """Parse Unstop public competition JSON into Event fields."""
+    comp = payload.get("data", {}).get("competition") or payload.get("data") or payload
+    if not isinstance(comp, dict) or not comp.get("title"):
+        return None
+
+    title = _strip_html(str(comp.get("title")))
+    org_obj = comp.get("organisation") or comp.get("organization") or {}
+    organizer = (
+        _strip_html(str(org_obj.get("name") or ""))
+        if isinstance(org_obj, dict)
+        else ""
+    ) or "Unstop"
+
+    desc_raw = (
+        comp.get("details")
+        or (comp.get("seo_details") or {}).get("description")
+        or comp.get("description")
+        or ""
+    )
+    description = _strip_html(str(desc_raw))[:1000]
+
+    region = str(comp.get("region") or "").strip().lower()
+    venue = ""
+    addr_obj = comp.get("address_with_country_logo") or {}
+    if isinstance(addr_obj, dict):
+        loc_parts = [
+            addr_obj.get("address"),
+            addr_obj.get("city"),
+            addr_obj.get("state"),
+            (addr_obj.get("country") or {}).get("name") if isinstance(addr_obj.get("country"), dict) else addr_obj.get("country"),
+        ]
+        loc_str = ", ".join(p.strip() for p in loc_parts if isinstance(p, str) and p.strip())
+    else:
+        loc_str = ""
+    if region == "online":
+        venue = "Online"
+    elif region == "hybrid":
+        venue = f"{loc_str} (Hybrid)" if loc_str else "Hybrid"
+    elif loc_str:
+        venue = loc_str
+    elif region:
+        venue = "In-Person" if region == "offline" else region.title()
+
+    regn = comp.get("regnRequirements") or {}
+    deadline_dt = _parse_datetime_string(
+        str(regn.get("end_regn_dt") or comp.get("end_date") or "")
+    )
+    event_dt = _parse_datetime_string(str(comp.get("start_date") or ""))
+
+    raw_type = str(comp.get("type") or "").lower()
+    if "hack" in raw_type or "/hackathons/" in url.lower():
+        event_type = "hackathon"
+    elif "paper" in raw_type:
+        event_type = "paper"
+    else:
+        event_type = _classify_event_type(url, title, description, set())
+
+    return _build_result(
+        url=url,
+        title=title,
+        event_type=event_type,
+        organizer=organizer,
+        description=description,
+        venue=venue,
+        deadline_dt=deadline_dt,
+        event_dt=event_dt,
+    )
+
+
+def _try_unstop_public_api(url: str) -> dict | None:
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower().removeprefix("www.")
+    if host != "unstop.com":
+        return None
+    m = UNSTOP_ID_RE.search(parts.path)
+    if not m:
+        return None
+    comp_id = m.group(1)
+    api_url = f"https://unstop.com/api/public/competition/{comp_id}"
+    try:
+        body, _final, status_code, err = _fetch_safely(api_url, accept="application/json")
+        if err or status_code != 200 or not body:
+            return None
+        return parse_unstop_api_payload(url, json.loads(body))
+    except (HTTPException, httpx.HTTPError, ValueError, TypeError):
+        return None
+
+
+def extract_metadata_from_html(url: str, html_text: str, warning: str | None = None) -> dict:
+    """Parse HTML/JSON-LD/__NEXT_DATA__/OG/headings/paragraphs into normalized Event fields."""
+    parser = _PageMetadataParser()
+    if html_text:
+        try:
+            parser.feed(html_text)
+        except Exception:
+            pass
+
+    ld_items = _flatten_json_ld(parser.json_ld_blocks)
+    ld_primary, ld_types = _pick_ld_primary(ld_items)
+    next_data = _find_next_data_event(parser.next_data_blocks)
+
+    # Title: prefer Event JSON-LD -> Next.js event -> og:title / twitter:title -> h1 -> <title> -> URL slug
+    title_candidates = [
+        _clean_title(str(ld_primary.get("name") or ld_primary.get("headline") or "")) if ld_primary else "",
+        _clean_title(str(next_data.get("title") or "")),
+        _clean_title(parser.meta.get("og:title") or ""),
+        _clean_title(parser.meta.get("twitter:title") or ""),
+        *[_clean_title(h) for h in parser.h1_list],
+        _clean_title("".join(parser.title_parts)),
+    ]
+    title = next((c for c in title_candidates if _is_good_title(c)), "") or _title_from_url(url)
+
+    # Description: prefer Event JSON-LD -> Next.js event -> OG/meta -> first substantive body paragraphs
+    desc_candidates = [
+        _strip_html(str(ld_primary.get("description") or "")) if ld_primary and isinstance(ld_primary.get("description"), str) else "",
+        _strip_html(str(next_data.get("description") or "")),
+        _strip_html(parser.meta.get("og:description") or ""),
+        _strip_html(parser.meta.get("description") or ""),
+        _strip_html(parser.meta.get("twitter:description") or ""),
+    ]
+    description = next((d for d in desc_candidates if _is_good_description(d)), "")
+    if not description and parser.paragraphs:
+        description = " ".join(parser.paragraphs[:3])[:1000]
+
+    # Organizer
+    organizer = ""
+    if ld_primary:
+        org = ld_primary.get("organizer") or ld_primary.get("publisher")
+        if isinstance(org, list) and org:
+            org = org[0]
+        if isinstance(org, dict):
+            organizer = _strip_html(str(org.get("name") or ""))
+        elif isinstance(org, str):
+            organizer = _strip_html(org)
+    if not organizer and next_data.get("organizer"):
+        organizer = str(next_data["organizer"])
+    if not organizer:
+        organizer = (
+            parser.meta.get("og:site_name")
+            or parser.meta.get("author")
+            or _host_to_organizer(urlsplit(url).hostname or "")
+        )
+
+    # Dates
+    deadline_dt: datetime | None = None
+    event_dt: datetime | None = None
+    if ld_primary:
+        event_dt = _parse_datetime_string(str(ld_primary.get("startDate") or ""))
+        deadline_dt = _parse_datetime_string(str(ld_primary.get("endDate") or ""))
+    if event_dt is None and next_data.get("start"):
+        event_dt = _parse_datetime_string(next_data["start"])
+    if deadline_dt is None and next_data.get("end"):
+        deadline_dt = _parse_datetime_string(next_data["end"])
+    if deadline_dt is None and event_dt is not None:
+        deadline_dt = event_dt
+    if deadline_dt is None:
+        for key in ("event:end_time", "event:start_time", "article:expiration_time", "article:published_time"):
+            dt = _parse_datetime_string(parser.meta.get(key))
+            if dt is not None:
+                deadline_dt = dt
+                break
+
+    page_text = "\n".join(parser.text_parts)
+    if deadline_dt is None:
+        m = DATE_HINT_RE.search(f"{description}\n{page_text}")
+        if m:
+            deadline_dt = _parse_datetime_string(m.group(1))
+
+    # Venue / Mode: prefer JSON-LD location -> Next.js structured venue -> labeled text / mode keywords
+    venue = _extract_location(ld_primary, "") if ld_primary else ""
+    if not venue and next_data.get("venue"):
+        venue = str(next_data["venue"])[:140]
+    if not venue:
+        venue = _extract_location(None, f"{description}\n{page_text}")
+
+    event_type = _classify_event_type(url, title, description, ld_types)
+    related = _extract_related_links(url, parser.links)
+
+    return _build_result(
+        url=url,
+        title=title,
+        event_type=event_type,
+        organizer=organizer,
+        description=description,
+        venue=venue,
+        deadline_dt=deadline_dt,
+        event_dt=event_dt,
+        repo_url=related["repo_url"],
+        deck_url=related["deck_url"],
+        paper_url=related["paper_url"],
+        warning=warning,
+    )
 
 
 def extract_event_from_url(raw_url: str) -> dict:
     """Validate, safely fetch, and extract structured Event fields from an event URL."""
     validated_url = validate_public_http_url(raw_url, resolve_dns=True)
+
+    # Try platform public JSON API first (e.g., Unstop) for richest title/description/venue
+    unstop_res = _try_unstop_public_api(validated_url)
+    if unstop_res is not None:
+        return unstop_res
+
     html_text = ""
     final_url = validated_url
     warning: str | None = None
     try:
-        html_text, final_url, warning = _fetch_html_safely(validated_url)
+        html_text, final_url, _code, warning = _fetch_safely(validated_url)
     except HTTPException:
         raise
     except httpx.HTTPError as exc:

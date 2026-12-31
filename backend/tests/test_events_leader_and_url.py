@@ -8,7 +8,11 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from app.url_extractor import extract_metadata_from_html, validate_public_http_url
+from app.url_extractor import (
+    extract_metadata_from_html,
+    parse_unstop_api_payload,
+    validate_public_http_url,
+)
 
 
 @pytest.fixture()
@@ -204,3 +208,79 @@ def test_url_extractor_endpoint_mocked(client: TestClient, monkeypatch):
     assert body["event_type"] == "paper"
     assert body["organizer"] == "IEEE"
     assert body["submission_deadline"].startswith("2028-05-10")
+
+
+def test_url_extractor_unstop_next_data_and_venue_fallbacks():
+    # 1. Unstop API payload with HTML description and hybrid venue
+    unstop = parse_unstop_api_payload(
+        "https://unstop.com/hackathons/national-ai-sprint-1234567",
+        {
+            "data": {
+                "competition": {
+                    "title": "National AI Sprint 2027",
+                    "type": "hackathons",
+                    "region": "hybrid",
+                    "details": "<p>Build <strong>applied AI</strong> products over 36 hours.</p><p>Top 10 pitch live.</p>",
+                    "organisation": {"name": "IIT Madras"},
+                    "address_with_country_logo": {"city": "Chennai", "state": "Tamil Nadu"},
+                    "regnRequirements": {"end_regn_dt": "2027-08-15T18:30:00Z"},
+                }
+            }
+        },
+    )
+    assert unstop is not None
+    assert unstop["title"] == "National AI Sprint 2027"
+    assert unstop["organizer"] == "IIT Madras"
+    assert "applied AI" in unstop["description"] and "<p>" not in unstop["description"]
+    assert unstop["venue"] == "Chennai, Tamil Nadu (Hybrid)"
+    assert unstop["event_type"] == "hackathon"
+
+    # 2. WebSite JSON-LD distraction + __NEXT_DATA__ event payload
+    next_html = """
+    <html>
+      <head>
+        <title>Unstop | Competitions &amp; Hackathons</title>
+        <script type="application/ld+json">
+          {"@context": "https://schema.org", "@type": "WebSite", "name": "Devfolio"}
+        </script>
+        <script id="__NEXT_DATA__" type="application/json">
+          {
+            "props": {
+              "pageProps": {
+                "hackathon": {
+                  "name": "HackVerse 5.0",
+                  "description": "<p>Student-run 48-hour hackathon focused on fintech and developer tools.</p>",
+                  "city": "Bengaluru, India",
+                  "org_name": "HackVerse Team",
+                  "ends_at": "2027-10-02T12:00:00Z"
+                }
+              }
+            }
+          }
+        </script>
+      </head>
+      <body><h1>HackVerse 5.0</h1></body>
+    </html>
+    """
+    out = extract_metadata_from_html("https://hackverse5.devfolio.co/", next_html)
+    assert out["title"] == "HackVerse 5.0"
+    assert "fintech and developer tools" in out["description"]
+    assert out["venue"] == "Bengaluru, India"
+    assert out["organizer"] == "HackVerse Team"
+
+    # 3. Prefix platform strip + body <p> fallback + labeled Venue: line
+    plain_html = """
+    <html>
+      <head><title>Unstop | Smart Buildathon 2027</title></head>
+      <body>
+        <h1>Smart Buildathon 2027</h1>
+        <p>Design and ship resilient cloud-native applications for real campus challenges and win cash prizes.</p>
+        <div>Venue: Main Auditorium, Coimbatore</div>
+      </body>
+    </html>
+    """
+    out2 = extract_metadata_from_html("https://example.org/events/buildathon", plain_html)
+    assert out2["title"] == "Smart Buildathon 2027"
+    assert "resilient cloud-native applications" in out2["description"]
+    assert out2["venue"] == "Main Auditorium, Coimbatore"
+
