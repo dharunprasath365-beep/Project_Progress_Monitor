@@ -37,11 +37,31 @@ export default function EventModal({
   const [extracting, setExtracting] = useState(false)
   const [extractNote, setExtractNote] = useState(null) // { tone: 'ok' | 'warn', text: string }
   const lastExtractedUrlRef = useRef('')
+  const wasOpenRef = useRef(false)
+  const lastEventIdRef = useRef(null)
+  const extractSeqRef = useRef(0)
 
+  // Initialize form ONLY when the modal opens or switches to a different event.
+  // Do NOT re-run when parent polling refreshes the `users` array reference,
+  // otherwise auto-filled fields get wiped right after pasting an Event URL!
   useEffect(() => {
-    if (!open) return
+    const currentEventId = existingEvent?.id ?? null
+    const justOpened = open && !wasOpenRef.current
+    const switchedEvent = open && currentEventId !== lastEventIdRef.current
+    wasOpenRef.current = open
+
+    if (!open) {
+      lastEventIdRef.current = null
+      extractSeqRef.current += 1
+      return
+    }
+    if (!justOpened && !switchedEvent) return
+
+    lastEventIdRef.current = currentEventId
     setExtractNote(null)
     lastExtractedUrlRef.current = ''
+    setExtracting(false)
+
     if (existingEvent) {
       setForm({
         event_url: existingEvent.event_url || '',
@@ -85,6 +105,17 @@ export default function EventModal({
     }
   }, [open, existingEvent, users, currentUser?.id])
 
+  // If users load after opening a new-event modal, only fill empty leader/member defaults
+  useEffect(() => {
+    if (!open || isEdit || users.length === 0) return
+    setForm((prev) => {
+      const nextLeader = prev.leader_id || String(currentUser?.id || users[0]?.id || '')
+      const nextMembers = prev.member_ids.length > 0 ? prev.member_ids : users.map((u) => u.id)
+      if (nextLeader === prev.leader_id && nextMembers === prev.member_ids) return prev
+      return { ...prev, leader_id: nextLeader, member_ids: nextMembers }
+    })
+  }, [open, isEdit, users, currentUser?.id])
+
   const runAutoFill = useCallback(
     async (rawUrl, { forceOverwrite = true } = {}) => {
       const normalized = normalizeOptionalUrl(rawUrl)
@@ -95,10 +126,12 @@ export default function EventModal({
       }
       if (!forceOverwrite && lastExtractedUrlRef.current === normalized) return
       lastExtractedUrlRef.current = normalized
+      const seq = ++extractSeqRef.current
       setExtracting(true)
       setExtractNote(null)
       try {
         const res = await api.extractEventFromUrl(normalized)
+        if (seq !== extractSeqRef.current) return
         setForm((prev) => {
           const pick = (nextVal, currentVal) => {
             if (!nextVal) return currentVal
@@ -134,10 +167,13 @@ export default function EventModal({
           toast.success(`Auto-filled ${count} fields from event URL!`)
         }
       } catch (err) {
+        if (seq !== extractSeqRef.current) return
         setExtractNote({ tone: 'warn', text: err.message })
         toast.error(err.message)
       } finally {
-        setExtracting(false)
+        if (seq === extractSeqRef.current) {
+          setExtracting(false)
+        }
       }
     },
     [toast]
