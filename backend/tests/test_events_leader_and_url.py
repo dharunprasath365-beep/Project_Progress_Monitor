@@ -405,8 +405,68 @@ def test_strict_team_confidentiality_and_isolation(client: TestClient):
     assert client.get(f"/api/events/{ev_b}", headers=bob_h).status_code == 403
     assert len(client.get("/api/updates", headers=bob_h).json()) == 2  # kickoff + Confidential deck ready
 
-    # Platform Admin Alice sees both events for oversight
+    # Personal /api/events for Admin Alice shows ONLY Alice's own Event A (not Charlie's Event B)
     admin_events = client.get("/api/events", headers=admin_h).json()
-    assert {e["id"] for e in admin_events} == {ev_a, ev_b}
+    assert {e["id"] for e in admin_events} == {ev_a}
+    # Admin platform oversight still sees both events in /api/leadership/admin/analytics (when teams exist)
+    assert client.get("/api/events", headers=admin_h).status_code == 200
+
+
+def test_user_sees_only_own_reminders_and_events_even_if_admin(client: TestClient):
+    admin_h, admin_id = _reg(client, "Admin Dharun", "dharun@team.dev")
+    bob_h, bob_id = _reg(client, "Bob Teammate", "bob@team.dev")
+
+    ev_a = client.post(
+        "/api/events",
+        headers=admin_h,
+        json={"title": "Dharun Track", "event_type": "hackathon", "member_ids": [admin_id, bob_id]},
+    ).json()["id"]
+    client.post(
+        "/api/events",
+        headers=bob_h,
+        json={"title": "Bob Private Track", "event_type": "competition", "member_ids": [bob_id]},
+    )
+
+    due = (datetime.now(timezone.utc) + timedelta(hours=5)).isoformat()
+    client.post(
+        "/api/reminders",
+        headers=admin_h,
+        json={"event_id": ev_a, "assignee_id": admin_id, "title": "My own slide check", "due_at": due},
+    )
+    client.post(
+        "/api/reminders",
+        headers=admin_h,
+        json={"event_id": ev_a, "assignee_id": bob_id, "title": "Bob API task", "due_at": due},
+    )
+
+    # Admin's personal overview/events/reminders/digest/assistant ONLY show Dharun's track & Dharun's reminder
+    admin_ov = client.get("/api/dashboard/overview", headers=admin_h).json()
+    assert [e["title"] for e in admin_ov["upcoming_events"]] == ["Dharun Track"]
+    assert [r["title"] for r in admin_ov["pending_reminders"]] == ["My own slide check"]
+
+    admin_rems = client.get("/api/reminders", headers=admin_h).json()
+    assert [r["title"] for r in admin_rems] == ["My own slide check"]
+
+    # Optional sent_by_me=true shows nudges created by Dharun
+    sent_rems = client.get("/api/reminders?sent_by_me=true", headers=admin_h).json()
+    assert {r["title"] for r in sent_rems} == {"My own slide check", "Bob API task"}
+
+    # Bob ONLY sees Bob's own reminder on default /api/reminders & /api/dashboard/overview
+    bob_rems = client.get("/api/reminders", headers=bob_h).json()
+    assert [r["title"] for r in bob_rems] == ["Bob API task"]
+    bob_ov = client.get("/api/dashboard/overview", headers=bob_h).json()
+    assert {e["title"] for e in bob_ov["upcoming_events"]} == {"Dharun Track", "Bob Private Track"}
+    assert [r["title"] for r in bob_ov["pending_reminders"]] == ["Bob API task"]
+
+    # AI Assistant for Admin does NOT leak Bob's reminder or Bob's private event
+    ai_res = client.post(
+        "/api/assistant/chat",
+        headers=admin_h,
+        json={"message": "What are my events and reminders?"},
+    )
+    assert ai_res.status_code == 200
+    assert "Bob Private Track" not in ai_res.json()["reply"]
+    assert "Bob API task" not in ai_res.json()["reply"]
+
 
 

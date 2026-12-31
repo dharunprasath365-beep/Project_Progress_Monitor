@@ -156,6 +156,7 @@ export const api = {
     if (params.event_id) qs.set('event_id', String(params.event_id))
     if (params.status) qs.set('status', params.status)
     if (params.only_mine) qs.set('only_mine', 'true')
+    if (params.sent_by_me) qs.set('sent_by_me', 'true')
     if (params.assignee_id) qs.set('assignee_id', String(params.assignee_id))
     const str = qs.toString()
     return apiRequest(`/api/reminders${str ? `?${str}` : ''}`)

@@ -52,7 +52,7 @@ export default function Layout() {
     let active = true
     const loadCounts = async () => {
       try {
-        const list = await api.reminders({ status: 'open' })
+        const list = await api.reminders({ status: 'open', only_mine: true })
         if (!active) return
         setOpenReminders(list.length)
         setOverdueReminders(list.filter((r) => r.is_overdue).length)

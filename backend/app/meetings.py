@@ -23,7 +23,7 @@ from app.schemas import (
     MeetingsMetaOut,
     MeetingUpdate,
 )
-from app.services import get_accessible_event_ids, require_event_access, user_to_brief
+from app.services import get_my_event_ids, require_event_access, user_to_brief
 
 router = APIRouter(prefix="/api/meetings", tags=["meetings"])
 
@@ -265,7 +265,7 @@ def list_meetings(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    allowed_ids = None if current_user.is_admin else get_accessible_event_ids(db, current_user)
+    my_ev_ids = get_my_event_ids(db, current_user)
     if event_id is not None:
         require_event_access(db, current_user, event_id)
     stmt = (
@@ -279,11 +279,11 @@ def list_meetings(
     )
     if event_id is not None:
         stmt = stmt.where(Meeting.event_id == event_id)
-    elif allowed_ids is not None:
+    else:
         my_attending = select(MeetingAttendee.meeting_id).where(MeetingAttendee.user_id == current_user.id)
         conds = [Meeting.created_by_id == current_user.id, Meeting.id.in_(my_attending)]
-        if allowed_ids:
-            conds.append(Meeting.event_id.in_(allowed_ids))
+        if my_ev_ids:
+            conds.append(Meeting.event_id.in_(my_ev_ids))
         stmt = stmt.where(or_(*conds))
     rows = list(db.scalars(stmt).unique().all())
     now = utcnow()

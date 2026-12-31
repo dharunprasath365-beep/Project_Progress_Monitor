@@ -65,6 +65,7 @@ from app.services import (
     deliverable_to_out,
     generate_smart_reminders,
     get_accessible_event_ids,
+    get_my_event_ids,
     get_teammate_user_ids,
     load_updates_with_relations,
     praise_to_out,
@@ -351,12 +352,15 @@ def list_events(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    allowed_ids = None if current_user.is_admin else get_accessible_event_ids(db, current_user)
-    if allowed_ids is not None and not allowed_ids:
+    # Strictly show events this signed-in user participates in, owns, or leads (even for admins).
+    my_ev_ids = get_my_event_ids(db, current_user)
+    if not my_ev_ids:
         return []
-    stmt = select(Event).order_by(Event.submission_deadline.asc(), Event.created_at.desc())
-    if allowed_ids is not None:
-        stmt = stmt.where(Event.id.in_(allowed_ids))
+    stmt = (
+        select(Event)
+        .where(Event.id.in_(my_ev_ids))
+        .order_by(Event.submission_deadline.asc(), Event.created_at.desc())
+    )
     if event_type:
         stmt = stmt.where(Event.event_type == event_type)
     if event_status:
@@ -365,7 +369,7 @@ def list_events(
         pattern = f"%{search.strip()}%"
         stmt = stmt.where(Event.title.ilike(pattern) | Event.organizer.ilike(pattern))
     events = list(db.scalars(stmt).all())
-    return [build_event_summary(db, ev) for ev in events]
+    return [build_event_summary(db, ev, current_user_id=current_user.id) for ev in events]
 
 
 @app.post("/api/events/extract-from-url", response_model=EventExtractOut)
@@ -624,10 +628,10 @@ def list_deliverables(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    allowed_ids = None if current_user.is_admin else get_accessible_event_ids(db, current_user)
+    my_ev_ids = get_my_event_ids(db, current_user)
     if event_id is not None:
         require_event_access(db, current_user, event_id)
-    elif allowed_ids is not None and not allowed_ids:
+    elif not my_ev_ids:
         return []
     stmt = (
         select(Deliverable)
@@ -636,8 +640,8 @@ def list_deliverables(
     )
     if event_id is not None:
         stmt = stmt.where(Deliverable.event_id == event_id)
-    elif allowed_ids is not None:
-        stmt = stmt.where(Deliverable.event_id.in_(allowed_ids))
+    else:
+        stmt = stmt.where(Deliverable.event_id.in_(my_ev_ids))
     if owner_id is not None:
         stmt = stmt.where(Deliverable.owner_id == owner_id)
     if deliv_status:
@@ -782,9 +786,11 @@ def list_updates(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    allowed_ids = None if current_user.is_admin else get_accessible_event_ids(db, current_user)
     if event_id is not None:
         require_event_access(db, current_user, event_id)
+        allowed_ids = None
+    else:
+        allowed_ids = get_my_event_ids(db, current_user)
     rows = load_updates_with_relations(
         db,
         event_id=event_id,
@@ -957,7 +963,7 @@ def list_praises(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    allowed_ids = None if current_user.is_admin else get_accessible_event_ids(db, current_user)
+    my_ev_ids = get_my_event_ids(db, current_user)
     if event_id is not None:
         require_event_access(db, current_user, event_id)
     stmt = (
@@ -971,11 +977,11 @@ def list_praises(
     )
     if event_id is not None:
         stmt = stmt.where(Praise.event_id == event_id)
-    elif allowed_ids is not None:
+    else:
         personal = (Praise.event_id.is_(None)) & (
             (Praise.from_user_id == current_user.id) | (Praise.to_user_id == current_user.id)
         )
-        stmt = stmt.where(or_(Praise.event_id.in_(allowed_ids), personal) if allowed_ids else personal)
+        stmt = stmt.where(or_(Praise.event_id.in_(my_ev_ids), personal) if my_ev_ids else personal)
     if to_user_id is not None:
         stmt = stmt.where(Praise.to_user_id == to_user_id)
     rows = list(db.scalars(stmt).all())
@@ -1030,11 +1036,11 @@ def list_reminders(
     assignee_id: int | None = Query(default=None),
     rem_status: str | None = Query(default=None, alias="status"),
     only_mine: bool = Query(default=False),
+    sent_by_me: bool = Query(default=False),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     now = utcnow()
-    allowed_ids = None if current_user.is_admin else get_accessible_event_ids(db, current_user)
     if event_id is not None:
         require_event_access(db, current_user, event_id)
     stmt = (
@@ -1048,15 +1054,25 @@ def list_reminders(
     )
     if event_id is not None:
         stmt = stmt.where(Reminder.event_id == event_id)
-    elif allowed_ids is not None:
-        personal = (Reminder.event_id.is_(None)) & (
-            (Reminder.assignee_id == current_user.id) | (Reminder.created_by_id == current_user.id)
-        )
-        stmt = stmt.where(or_(Reminder.event_id.in_(allowed_ids), personal) if allowed_ids else personal)
-    if only_mine:
-        stmt = stmt.where(Reminder.assignee_id == current_user.id)
+    if sent_by_me:
+        stmt = stmt.where(Reminder.created_by_id == current_user.id)
     elif assignee_id is not None:
-        stmt = stmt.where(Reminder.assignee_id == assignee_id)
+        if assignee_id != current_user.id and not current_user.is_admin:
+            my_ev_ids = get_my_event_ids(db, current_user)
+            if not my_ev_ids:
+                return []
+            stmt = stmt.where(Reminder.event_id.in_(my_ev_ids), Reminder.assignee_id == assignee_id)
+        else:
+            stmt = stmt.where(Reminder.assignee_id == assignee_id)
+    elif only_mine or event_id is None:
+        # Default personal reminders view: strictly reminders assigned to THIS signed-in user
+        # (or unassigned reminders created by this user).
+        stmt = stmt.where(
+            or_(
+                Reminder.assignee_id == current_user.id,
+                (Reminder.assignee_id.is_(None)) & (Reminder.created_by_id == current_user.id),
+            )
+        )
     if rem_status == "open":
         stmt = stmt.where(Reminder.status != "done")
     elif rem_status:
@@ -1197,8 +1213,8 @@ def run_smart_reminders(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    allowed_ids = None if current_user.is_admin else get_accessible_event_ids(db, current_user)
-    created = generate_smart_reminders(db, creator_id=current_user.id, allowed_event_ids=allowed_ids)
+    my_ev_ids = get_my_event_ids(db, current_user)
+    created = generate_smart_reminders(db, creator_id=current_user.id, allowed_event_ids=my_ev_ids)
     ids = [r.id for r in created]
     loaded = []
     if ids:

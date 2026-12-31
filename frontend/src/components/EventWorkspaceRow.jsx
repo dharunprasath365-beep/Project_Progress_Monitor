@@ -63,7 +63,7 @@ export default function EventWorkspaceRow({
     try {
       const [deliverables, reminders, updates] = await Promise.all([
         api.deliverables({ event_id: event.id }),
-        api.reminders({ event_id: event.id, status: 'open' }),
+        api.reminders({ event_id: event.id, status: 'open', only_mine: true }),
         api.updates({ event_id: event.id, limit: 3 }),
       ])
       setDetails({ deliverables, reminders, updates })

@@ -24,10 +24,10 @@ import ReminderModal from '../components/ReminderModal'
 import WhatsAppIcon from '../components/WhatsAppIcon'
 
 const FILTERS = [
-  { key: 'open', label: 'Open' },
-  { key: 'mine', label: 'Assigned to Me' },
+  { key: 'open', label: 'My Open' },
+  { key: 'sent', label: 'Sent by Me' },
   { key: 'done', label: 'Completed' },
-  { key: 'all', label: 'All' },
+  { key: 'all', label: 'All Mine' },
 ]
 
 export default function RemindersPage() {
@@ -43,11 +43,11 @@ export default function RemindersPage() {
   const load = useCallback(async () => {
     try {
       const params =
-        filter === 'mine'
-          ? { status: 'open', only_mine: true }
+        filter === 'sent'
+          ? { sent_by_me: true }
           : filter === 'all'
-            ? {}
-            : { status: filter }
+            ? { only_mine: true }
+            : { status: filter, only_mine: true }
       const [remList, evList, uList] = await Promise.all([
         api.reminders(params),
         api.events(),
