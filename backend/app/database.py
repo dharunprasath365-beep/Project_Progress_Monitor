@@ -129,6 +129,13 @@ def ensure_schema_migrations() -> None:
             conn.execute(
                 text("UPDATE events SET leader_id = owner_id WHERE leader_id IS NULL AND owner_id IS NOT NULL")
             )
+        # Add 1-5 star rating column on praises table
+        if inspector.has_table("praises"):
+            praise_cols = {col["name"] for col in inspector.get_columns("praises")}
+            if "rating" not in praise_cols:
+                conn.execute(
+                    text("ALTER TABLE praises ADD COLUMN rating INTEGER NOT NULL DEFAULT 5")
+                )
 
 
 def init_schema() -> None:

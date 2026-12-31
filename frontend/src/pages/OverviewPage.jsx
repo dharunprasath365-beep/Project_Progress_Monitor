@@ -208,7 +208,7 @@ export default function OverviewPage() {
             className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 transition cursor-pointer"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            Praise Teammate
+            Rate Teammate
           </button>
           <button
             onClick={() => setEventModalOpen(true)}
@@ -282,7 +282,7 @@ export default function OverviewPage() {
         <Link to="/praise" className="card-surface card-hover rounded-2xl p-4 block">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-              Team Praise
+              Team Ratings
             </span>
             <Award className="h-4 w-4 text-amber-500" />
           </div>
@@ -290,7 +290,7 @@ export default function OverviewPage() {
             <span className="font-mono text-2xl font-bold text-slate-900">
               {data.praise_count}
             </span>
-            <span className="text-xs text-amber-700 font-medium">kudos sent</span>
+            <span className="text-xs text-amber-700 font-medium">star reviews</span>
           </div>
         </Link>
       </div>
@@ -484,7 +484,7 @@ export default function OverviewPage() {
                     Team Pulse Board
                   </h3>
                   <Link to="/praise" className="text-xs font-semibold text-indigo-600 hover:text-indigo-700">
-                    Praise wall →
+                    Ratings board →
                   </Link>
                 </div>
                 <div className="space-y-2.5">

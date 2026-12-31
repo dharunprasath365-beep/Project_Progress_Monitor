@@ -1063,6 +1063,8 @@ def create_praise(
     target = db.get(User, payload.to_user_id)
     if not target:
         raise HTTPException(status_code=404, detail="Recipient not found")
+    if payload.to_user_id == current_user.id:
+        raise HTTPException(status_code=400, detail="You cannot rate yourself")
     if payload.event_id is not None:
         require_event_access(db, current_user, payload.event_id)
     if payload.update_id is not None:
@@ -1077,6 +1079,7 @@ def create_praise(
         from_user_id=current_user.id,
         to_user_id=payload.to_user_id,
         badge=payload.badge.strip() or "Team Anchor",
+        rating=payload.rating,
         message=payload.message.strip(),
     )
     db.add(p)

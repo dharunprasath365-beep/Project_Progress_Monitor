@@ -273,6 +273,7 @@ def praise_to_out(praise: Praise) -> PraiseOut:
         from_user=user_to_brief(praise.from_user),  # type: ignore[arg-type]
         to_user=user_to_brief(praise.to_user),  # type: ignore[arg-type]
         badge=praise.badge,
+        rating=int(praise.rating or 5),
         message=praise.message,
         created_at=ensure_utc(praise.created_at) or utcnow(),
     )
@@ -705,19 +706,24 @@ def compute_leaderboard(db: Session, current_user: User | None = None) -> list[L
 
     p_received: dict[int, int] = defaultdict(int)
     p_given: dict[int, int] = defaultdict(int)
+    stars_sum: dict[int, int] = defaultdict(int)
     for p in praises:
         p_received[p.to_user_id] += 1
         p_given[p.from_user_id] += 1
+        stars_sum[p.to_user_id] += max(1, min(5, int(p.rating or 5)))
 
     rows: list[LeaderboardRow] = []
     for user in users:
         la = last_active.get(user.id)
         needs_checkin = la is None or (now - la) > timedelta(hours=36)
+        r_count = p_received[user.id]
+        r_total = stars_sum[user.id]
+        avg_r = round(r_total / r_count, 1) if r_count > 0 else None
         score = (
             u_count[user.id] * 10
             + d_done[user.id] * 18
             + rx_received[user.id] * 3
-            + p_received[user.id] * 12
+            + r_total * 4
             + p_given[user.id] * 4
         )
         rows.append(
@@ -726,14 +732,17 @@ def compute_leaderboard(db: Session, current_user: User | None = None) -> list[L
                 updates_count=u_count[user.id],
                 deliverables_done=d_done[user.id],
                 reactions_received=rx_received[user.id],
-                praise_received=p_received[user.id],
+                praise_received=r_count,
                 praise_given=p_given[user.id],
+                avg_rating=avg_r,
+                rating_count=r_count,
+                total_stars=r_total,
                 score=score,
                 last_active_at=la,
                 needs_checkin=needs_checkin,
             )
         )
-    rows.sort(key=lambda r: (-r.score, -r.updates_count, r.user.name))
+    rows.sort(key=lambda r: (-r.score, -(r.avg_rating or 0.0), -r.updates_count, r.user.name))
     return rows
 
 

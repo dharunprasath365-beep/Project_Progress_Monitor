@@ -157,7 +157,7 @@ def test_event_update_reaction_praise_comment_flow(client: TestClient):
     )
     assert cm.status_code == 201
 
-    # Praise
+    # 5-star rating (Praise)
     pr = client.post(
         "/api/praises",
         headers=bob_h,
@@ -165,12 +165,38 @@ def test_event_update_reaction_praise_comment_flow(client: TestClient):
             "to_user_id": alice_id,
             "event_id": event_id,
             "update_id": update_id,
+            "rating": 4,
             "badge": "PPT Wizard",
             "message": "Super clean structure!",
         },
     )
     assert pr.status_code == 201
     assert pr.json()["badge"] == "PPT Wizard"
+    assert pr.json()["rating"] == 4
+
+    # Self-rating & out-of-range ratings are blocked
+    assert (
+        client.post(
+            "/api/praises",
+            headers=alice_h,
+            json={"to_user_id": alice_id, "rating": 5, "message": "Self 5 stars"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/praises",
+            headers=bob_h,
+            json={"to_user_id": alice_id, "rating": 6, "message": "Too high"},
+        ).status_code
+        == 422
+    )
+
+    lb = client.get("/api/leaderboard", headers=alice_h).json()
+    alice_row = next(r for r in lb if r["user"]["id"] == alice_id)
+    assert alice_row["avg_rating"] == 4.0
+    assert alice_row["rating_count"] == 1
+    assert alice_row["total_stars"] == 4
 
 
 def test_deliverable_completion_posts_update_and_smart_reminders(client: TestClient):

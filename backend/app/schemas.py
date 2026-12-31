@@ -351,6 +351,7 @@ class PraiseCreate(BaseModel):
     event_id: int | None = None
     update_id: int | None = None
     badge: str = Field(default="Team Anchor", max_length=48)
+    rating: int = Field(default=5, ge=1, le=5)
     message: str = Field(min_length=2, max_length=800)
 
 
@@ -362,6 +363,7 @@ class PraiseOut(BaseModel):
     from_user: UserBrief
     to_user: UserBrief
     badge: str
+    rating: int = 5
     message: str
     created_at: datetime
 
@@ -431,6 +433,9 @@ class LeaderboardRow(BaseModel):
     reactions_received: int
     praise_received: int
     praise_given: int
+    avg_rating: float | None = None
+    rating_count: int = 0
+    total_stars: int = 0
     score: int
     last_active_at: datetime | None = None
     needs_checkin: bool = False
