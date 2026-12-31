@@ -50,6 +50,13 @@ export async function apiRequest(path, { method = 'GET', body, token } = {}) {
 
 export const apiBaseUrl = API_BASE
 
+export function resolveAssetUrl(url = '') {
+  const s = String(url || '').trim()
+  if (!s) return ''
+  if (s.startsWith('/api/')) return `${API_BASE}${s}`
+  return s
+}
+
 export const api = {
   health: () => apiRequest('/api/health'),
   oauthProviders: () => apiRequest('/api/auth/oauth/providers'),
@@ -71,6 +78,10 @@ export const api = {
   me: () => apiRequest('/api/auth/me'),
   updateMe: (payload) =>
     apiRequest('/api/auth/me', { method: 'PATCH', body: payload }),
+  uploadAvatar: (data) =>
+    apiRequest('/api/auth/me/avatar', { method: 'POST', body: { data } }),
+  deleteAvatar: () =>
+    apiRequest('/api/auth/me/avatar', { method: 'DELETE' }),
   logoutAll: () =>
     apiRequest('/api/auth/logout-all', { method: 'POST' }),
   users: () => apiRequest('/api/users'),

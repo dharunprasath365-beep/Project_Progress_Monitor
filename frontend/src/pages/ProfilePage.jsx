@@ -1,7 +1,19 @@
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { useNavigate } from 'react-router-dom'
-import { Award, CheckCircle2, LogOut, RotateCcw, Save, TrendingUp, Users } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import {
+  Award,
+  Camera,
+  CheckCircle2,
+  Loader2,
+  LogOut,
+  RotateCcw,
+  Save,
+  ShieldCheck,
+  Trash2,
+  TrendingUp,
+  Upload,
+  Users,
+} from 'lucide-react'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useToast } from '../components/Toast'
@@ -19,10 +31,15 @@ const AVATAR_SWATCHES = [
   '#475569',
 ]
 
+const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'])
+const MAX_UPLOAD_BYTES = 2 * 1024 * 1024 // 2 MB
+
 export default function ProfilePage() {
   const { user, refreshMe, logout } = useAuth()
   const navigate = useNavigate()
   const toast = useToast()
+  const fileInputRef = useRef(null)
+
   const [form, setForm] = useState({
     name: '',
     role_title: '',
@@ -34,6 +51,8 @@ export default function ProfilePage() {
   })
   const [stats, setStats] = useState(null)
   const [saving, setSaving] = useState(false)
+  const [uploadingPhoto, setUploadingPhoto] = useState(false)
+  const [dragOver, setDragOver] = useState(false)
 
   useEffect(() => {
     if (!user) return
@@ -58,6 +77,54 @@ export default function ProfilePage() {
       })
       .catch(() => {})
   }, [user])
+
+  const processSelectedFile = async (file) => {
+    if (!file) return
+    if (!ALLOWED_IMAGE_TYPES.has((file.type || '').toLowerCase())) {
+      toast.error('Please pick a PNG, JPG, WebP, or GIF image (SVG is blocked for security).')
+      return
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      toast.error('Image must be 2 MB or smaller.')
+      return
+    }
+    setUploadingPhoto(true)
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result || ''))
+        reader.onerror = () => reject(new Error('Could not read the selected file.'))
+        reader.readAsDataURL(file)
+      })
+      const updated = await api.uploadAvatar(dataUrl)
+      setForm((prev) => ({ ...prev, avatar_url: updated.avatar_url || '' }))
+      await refreshMe()
+      toast.success('Profile photo uploaded safely (metadata stripped & resized)!')
+    } catch (err) {
+      toast.error(err.message)
+    } finally {
+      setUploadingPhoto(false)
+      if (fileInputRef.current) fileInputRef.current.value = ''
+    }
+  }
+
+  const handleRemovePhoto = async () => {
+    setUploadingPhoto(true)
+    try {
+      if ((form.avatar_url || '').startsWith('/api/users/')) {
+        await api.deleteAvatar()
+      } else {
+        await api.updateMe({ avatar_url: '' })
+      }
+      setForm((prev) => ({ ...prev, avatar_url: '' }))
+      await refreshMe()
+      toast.info('Profile photo removed — reverted to initials.')
+    } catch (err) {
+      toast.error(err.message)
+    } finally {
+      setUploadingPhoto(false)
+    }
+  }
 
   const handleSave = async (e) => {
     e.preventDefault()
@@ -84,6 +151,8 @@ export default function ProfilePage() {
       setSaving(false)
     }
   }
+
+  const isUploadedAvatar = (form.avatar_url || '').startsWith('/api/users/')
 
   const previewUser = {
     ...user,
@@ -112,10 +181,47 @@ export default function ProfilePage() {
         </p>
       </div>
 
-      {/* Live Preview Header */}
-      <div className="card-surface rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* Live Preview Header with Safe Photo Upload */}
+      <div
+        onDragOver={(e) => {
+          e.preventDefault()
+          setDragOver(true)
+        }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => {
+          e.preventDefault()
+          setDragOver(false)
+          processSelectedFile(e.dataTransfer?.files?.[0])
+        }}
+        className={`card-surface rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition ${
+          dragOver ? 'ring-2 ring-indigo-500 bg-indigo-50/40' : ''
+        }`}
+      >
         <div className="flex items-center gap-4 min-w-0">
-          <Avatar user={previewUser} size="xl" />
+          <div className="relative group shrink-0">
+            <Avatar user={previewUser} size="xl" />
+            <button
+              type="button"
+              disabled={uploadingPhoto}
+              onClick={() => fileInputRef.current?.click()}
+              title="Upload profile photo"
+              className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full bg-indigo-600 text-white shadow-md hover:bg-indigo-700 disabled:opacity-60 transition cursor-pointer"
+            >
+              {uploadingPhoto ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Camera className="h-3.5 w-3.5" />
+              )}
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              className="hidden"
+              onChange={(e) => processSelectedFile(e.target.files?.[0])}
+            />
+          </div>
+
           <div className="min-w-0">
             <h2 className="font-display text-xl font-bold text-slate-900 truncate">
               {form.name || 'Your Name'}
@@ -137,12 +243,45 @@ export default function ProfilePage() {
           </div>
         </div>
 
-        <Link
-          to="/team"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 self-start sm:self-center shrink-0"
-        >
-          <Users className="h-3.5 w-3.5" /> Connected Accounts
-        </Link>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-center shrink-0">
+          <button
+            type="button"
+            disabled={uploadingPhoto}
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+          >
+            {uploadingPhoto ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Upload className="h-3.5 w-3.5" />
+            )}
+            {uploadingPhoto ? 'Uploading...' : 'Upload Photo'}
+          </button>
+          {form.avatar_url && (
+            <button
+              type="button"
+              disabled={uploadingPhoto}
+              onClick={handleRemovePhoto}
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50 cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Remove
+            </button>
+          )}
+          <Link
+            to="/team"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <Users className="h-3.5 w-3.5" /> Accounts
+          </Link>
+        </div>
+      </div>
+
+      {/* Subtle safety reassurance */}
+      <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-2.5 text-xs text-emerald-900">
+        <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+        <span>
+          <strong>Safe photo upload:</strong> PNG, JPG, WebP, or GIF up to 2 MB. You can also drag &amp; drop onto your avatar card above. Uploaded files are signature-verified, resized to 256×256 WebP, stripped of EXIF/location metadata, and SVG/HTML files are blocked.
+        </span>
       </div>
 
       {/* Activity Snapshot */}
@@ -253,24 +392,30 @@ export default function ProfilePage() {
 
         <div>
           <div className="flex items-center justify-between mb-1">
-            <label className="text-xs font-semibold text-slate-700">Avatar Image URL</label>
-              {form.avatar_url && (
-                <button
-                  type="button"
-                  onClick={() => setForm({ ...form, avatar_url: '' })}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:text-indigo-700 cursor-pointer"
-                >
-                  <RotateCcw className="h-3 w-3" /> Use initials
-                </button>
-              )}
-            </div>
-            <input
-              type="url"
-              value={form.avatar_url}
-              onChange={(e) => setForm({ ...form, avatar_url: e.target.value })}
-              placeholder="https://... (optional)"
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/15"
-            />
+            <label className="text-xs font-semibold text-slate-700">
+              External Avatar URL <span className="font-normal text-slate-400">(optional alternative to upload)</span>
+            </label>
+            {form.avatar_url && (
+              <button
+                type="button"
+                onClick={handleRemovePhoto}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:text-indigo-700 cursor-pointer"
+              >
+                <RotateCcw className="h-3 w-3" /> Use initials
+              </button>
+            )}
+          </div>
+          <input
+            type="url"
+            value={isUploadedAvatar ? '' : form.avatar_url}
+            onChange={(e) => setForm({ ...form, avatar_url: e.target.value })}
+            placeholder={
+              isUploadedAvatar
+                ? 'Using securely uploaded photo (paste https:// URL to replace)'
+                : 'https://... (optional)'
+            }
+            className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/15"
+          />
         </div>
 
         <div>

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { resolveAssetUrl } from '../lib/api'
 import { getInitials } from '../lib/constants'
 
 const SIZES = {
@@ -11,14 +12,20 @@ const SIZES = {
 
 export default function Avatar({ user, size = 'md', className = '' }) {
   const [imgFailed, setImgFailed] = useState(false)
+  const resolvedSrc = resolveAssetUrl(user?.avatar_url)
+
+  useEffect(() => {
+    setImgFailed(false)
+  }, [resolvedSrc])
+
   const color = user?.avatar_color || '#4F46E5'
   const sizeClass = SIZES[size] || SIZES.md
   const title = user ? `${user.name}${user.role_title ? ` · ${user.role_title}` : ''}` : ''
 
-  if (user?.avatar_url && !imgFailed) {
+  if (resolvedSrc && !imgFailed) {
     return (
       <img
-        src={user.avatar_url}
+        src={resolvedSrc}
         alt={user.name || 'Teammate'}
         title={title}
         onError={() => setImgFailed(true)}

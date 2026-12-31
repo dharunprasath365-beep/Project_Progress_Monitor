@@ -145,6 +145,11 @@ class ProfileUpdateRequest(BaseModel):
     bio: str | None = Field(default=None, max_length=240)
 
 
+class AvatarUploadRequest(BaseModel):
+    # Base64 string or data:image/<type>;base64,... payload (max ~2 MB decoded)
+    data: str = Field(min_length=16, max_length=3_200_000)
+
+
 class AuthResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"

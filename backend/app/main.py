@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from contextlib import asynccontextmanager, suppress
 from datetime import timedelta
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -23,9 +24,11 @@ from app.models import (
     Reminder,
     UpdateComment,
     User,
+    UserAvatar,
 )
 from app.schemas import (
     AuthResponse,
+    AvatarUploadRequest,
     CommentCreate,
     CommentOut,
     DashboardOverview,
@@ -80,6 +83,7 @@ from app.assistant import router as assistant_router
 from app.meetings import dispatch_due_meeting_reminders, router as meetings_router
 from app.leadership import router as leadership_router
 from app.url_extractor import extract_event_from_url
+from app.avatar_utils import decode_and_sanitize_avatar
 
 AVATAR_PALETTE = [
     "#4F46E5",
@@ -255,7 +259,12 @@ def update_me(
     if payload.avatar_color is not None:
         current_user.avatar_color = payload.avatar_color.strip()
     if payload.avatar_url is not None:
-        current_user.avatar_url = sanitize_http_url(payload.avatar_url, "Avatar URL")
+        raw_av = payload.avatar_url.strip()
+        own_prefix = f"/api/users/{current_user.id}/avatar"
+        if raw_av.startswith(own_prefix):
+            current_user.avatar_url = raw_av
+        else:
+            current_user.avatar_url = sanitize_http_url(raw_av, "Avatar URL")
     if payload.github_username is not None:
         current_user.github_username = payload.github_username.strip().lstrip("@")
     if payload.whatsapp_number is not None:
@@ -265,6 +274,63 @@ def update_me(
     db.commit()
     db.refresh(current_user)
     return user_to_brief(current_user)
+
+
+@app.post("/api/auth/me/avatar", response_model=UserBrief)
+def upload_my_avatar(
+    payload: AvatarUploadRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Safely validate, resize (256x256), strip EXIF metadata, and store avatar in DB."""
+    check_rate_limit(f"avatar:{current_user.id}", max_requests=10, window_seconds=60)
+    sanitized_bytes, content_type = decode_and_sanitize_avatar(payload.data)
+    existing = db.get(UserAvatar, current_user.id)
+    if existing:
+        existing.data = sanitized_bytes
+        existing.content_type = content_type
+    else:
+        db.add(
+            UserAvatar(
+                user_id=current_user.id,
+                content_type=content_type,
+                data=sanitized_bytes,
+            )
+        )
+    current_user.avatar_url = f"/api/users/{current_user.id}/avatar?v={int(time.time())}"
+    db.commit()
+    db.refresh(current_user)
+    return user_to_brief(current_user)
+
+
+@app.delete("/api/auth/me/avatar", response_model=UserBrief)
+def delete_my_avatar(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    existing = db.get(UserAvatar, current_user.id)
+    if existing:
+        db.delete(existing)
+    current_user.avatar_url = ""
+    db.commit()
+    db.refresh(current_user)
+    return user_to_brief(current_user)
+
+
+@app.get("/api/users/{user_id}/avatar")
+def get_user_avatar(user_id: int, db: Session = Depends(get_db)):
+    av = db.get(UserAvatar, user_id)
+    if not av:
+        raise HTTPException(status_code=404, detail="Avatar not found")
+    return Response(
+        content=av.data,
+        media_type=av.content_type or "image/webp",
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+            "Cache-Control": "public, max-age=86400",
+        },
+    )
 
 
 @app.get("/api/users", response_model=list[UserBrief])
