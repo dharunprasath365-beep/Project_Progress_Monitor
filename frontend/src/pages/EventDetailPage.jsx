@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Circle,
   Clock,
+  Crown,
   Edit3,
   ExternalLink,
   GitCommitHorizontal,
@@ -29,10 +30,12 @@ import {
   formatCountdown,
   formatDateTime,
   formatRelativeTime,
+  safeHref,
 } from '../lib/constants'
 import { useToast } from '../components/Toast'
 import { useAuth } from '../lib/auth'
 import Avatar from '../components/Avatar'
+import { TeamLeaderBadge } from '../components/LeadershipBadges'
 import { GitHubIcon } from '../components/OAuthButtons'
 import WhatsAppIcon from '../components/WhatsAppIcon'
 import UpdateComposer from '../components/UpdateComposer'
@@ -221,6 +224,13 @@ export default function EventDetailPage() {
             <p className="mt-1 text-sm text-slate-500">
               {[event.organizer, event.venue].filter(Boolean).join(' · ')}
             </p>
+            {event.leader && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                <Avatar user={event.leader} size="xs" />
+                <span className="font-semibold text-slate-900">{event.leader.name}</span>
+                <TeamLeaderBadge />
+              </div>
+            )}
             {event.description && (
               <p className="mt-3 text-sm leading-relaxed text-slate-700 max-w-3xl">
                 {event.description}
@@ -228,18 +238,23 @@ export default function EventDetailPage() {
             )}
 
             <div className="mt-4 flex flex-wrap gap-2">
-              {event.repo_url && (
-                <a href={event.repo_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-700">
+              {safeHref(event.event_url) && (
+                <a href={safeHref(event.event_url)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100">
+                  Event Page <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+              {safeHref(event.repo_url) && (
+                <a href={safeHref(event.repo_url)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-700">
                   GitHub Repo <ExternalLink className="h-3 w-3" />
                 </a>
               )}
-              {event.deck_url && (
-                <a href={event.deck_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-orange-300 hover:text-orange-700">
+              {safeHref(event.deck_url) && (
+                <a href={safeHref(event.deck_url)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-orange-300 hover:text-orange-700">
                   PPT Deck <ExternalLink className="h-3 w-3" />
                 </a>
               )}
-              {event.paper_url && (
-                <a href={event.paper_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-teal-300 hover:text-teal-700">
+              {safeHref(event.paper_url) && (
+                <a href={safeHref(event.paper_url)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-teal-300 hover:text-teal-700">
                   Paper Draft <ExternalLink className="h-3 w-3" />
                 </a>
               )}
@@ -650,7 +665,12 @@ export default function EventDetailPage() {
                 <div className="flex items-center gap-3">
                   <Avatar user={m.user} size="md" />
                   <div>
-                    <div className="text-sm font-bold text-slate-900">{m.user.name}</div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-slate-900">{m.user.name}</span>
+                      {(m.user.id === event.leader_id || m.event_role?.toLowerCase() === 'lead') && (
+                        <TeamLeaderBadge />
+                      )}
+                    </div>
                     <div className="text-xs text-slate-500">{m.event_role} · Last update {formatRelativeTime(m.last_update_at)}</div>
                     <div className="mt-1 flex flex-wrap gap-2 text-[11px] font-medium text-slate-600">
                       <span>{m.updates_count} updates</span>
@@ -659,7 +679,24 @@ export default function EventDetailPage() {
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {(currentUser?.is_admin || event.owner_id === currentUser?.id || event.leader_id === currentUser?.id) &&
+                    m.user.id !== event.leader_id && (
+                      <button
+                        onClick={async () => {
+                          try {
+                            await api.updateEvent(event.id, { leader_id: m.user.id })
+                            toast.success(`${m.user.name} is now Team Leader!`)
+                            loadAll()
+                          } catch (err) {
+                            toast.error(err.message)
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
+                      >
+                        <Crown className="h-3.5 w-3.5" /> Make Leader
+                      </button>
+                    )}
                   <button
                     onClick={() =>
                       setPraiseCtx({ open: true, defaultRecipientId: m.user.id, defaultEventId: event.id })

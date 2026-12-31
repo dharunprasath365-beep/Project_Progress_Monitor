@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Clock, ExternalLink, Plus, Search, Trophy } from 'lucide-react'
 import { api } from '../lib/api'
-import { EVENT_TYPES, formatCountdown } from '../lib/constants'
+import { EVENT_TYPES, formatCountdown, safeHref } from '../lib/constants'
 import { useToast } from '../components/Toast'
 import Avatar from '../components/Avatar'
 import EventModal from '../components/EventModal'
+import { TeamLeaderBadge } from '../components/LeadershipBadges'
 
 const TYPE_FILTERS = [
   { key: '', label: 'All Tracks' },
@@ -140,6 +141,13 @@ export default function EventsPage() {
                     </h3>
                   </Link>
                   <p className="mt-1 text-xs text-slate-500">{ev.organizer || ev.venue || 'Team participation'}</p>
+                  {ev.leader && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
+                      <Avatar user={ev.leader} size="xs" />
+                      <span className="font-semibold text-slate-800">{ev.leader.name}</span>
+                      <TeamLeaderBadge />
+                    </div>
+                  )}
                   {ev.description && (
                     <p className="mt-2.5 text-xs leading-relaxed text-slate-600 line-clamp-2">
                       {ev.description}
@@ -148,18 +156,23 @@ export default function EventsPage() {
 
                   {/* Quick links */}
                   <div className="mt-3 flex flex-wrap gap-2">
-                    {ev.repo_url && (
-                      <a href={ev.repo_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-indigo-50 hover:text-indigo-700">
+                    {safeHref(ev.event_url) && (
+                      <a href={safeHref(ev.event_url)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100">
+                        Event <ExternalLink className="h-2.5 w-2.5" />
+                      </a>
+                    )}
+                    {safeHref(ev.repo_url) && (
+                      <a href={safeHref(ev.repo_url)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-indigo-50 hover:text-indigo-700">
                         Code <ExternalLink className="h-2.5 w-2.5" />
                       </a>
                     )}
-                    {ev.deck_url && (
-                      <a href={ev.deck_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-orange-50 hover:text-orange-700">
+                    {safeHref(ev.deck_url) && (
+                      <a href={safeHref(ev.deck_url)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-orange-50 hover:text-orange-700">
                         PPT <ExternalLink className="h-2.5 w-2.5" />
                       </a>
                     )}
-                    {ev.paper_url && (
-                      <a href={ev.paper_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-teal-50 hover:text-teal-700">
+                    {safeHref(ev.paper_url) && (
+                      <a href={safeHref(ev.paper_url)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-teal-50 hover:text-teal-700">
                         Paper <ExternalLink className="h-2.5 w-2.5" />
                       </a>
                     )}

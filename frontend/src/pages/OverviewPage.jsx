@@ -33,6 +33,7 @@ import {
 import { useToast } from '../components/Toast'
 import { useTheme } from '../lib/theme'
 import Avatar from '../components/Avatar'
+import { TeamLeaderBadge } from '../components/LeadershipBadges'
 import WhatsAppIcon from '../components/WhatsAppIcon'
 import UpdateComposer from '../components/UpdateComposer'
 import UpdateCard from '../components/UpdateCard'
@@ -271,6 +272,12 @@ export default function OverviewPage() {
                     {ev.title}
                   </h3>
                   <p className="mt-0.5 text-xs text-slate-500 truncate">{ev.organizer || ev.stage}</p>
+                  {ev.leader && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+                      <span className="font-semibold text-slate-800 truncate">{ev.leader.name}</span>
+                      <TeamLeaderBadge />
+                    </div>
+                  )}
                 </div>
 
                 <div className="mt-4">

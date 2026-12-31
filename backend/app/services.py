@@ -484,7 +484,15 @@ def build_event_summary(db: Session, event: Event) -> EventSummary:
         )
         for m in memberships
     ]
-    member_outs.sort(key=lambda m: (-(m.updates_count + m.deliverables_done), m.user.name))
+    resolved_leader_id = event.leader_id or event.owner_id
+    leader_user = db.get(User, resolved_leader_id) if resolved_leader_id else None
+    member_outs.sort(
+        key=lambda m: (
+            0 if m.user.id == resolved_leader_id or m.event_role.lower() == "lead" else 1,
+            -(m.updates_count + m.deliverables_done),
+            m.user.name,
+        )
+    )
 
     category_breakdown = [
         CategoryStat(category=cat, total=vals["total"], done=vals["done"])
@@ -502,10 +510,13 @@ def build_event_summary(db: Session, event: Event) -> EventSummary:
         venue=event.venue,
         status=event.status,
         stage=event.stage,
+        event_url=event.event_url or "",
         repo_url=event.repo_url,
         deck_url=event.deck_url,
         paper_url=event.paper_url,
         owner_id=event.owner_id,
+        leader_id=resolved_leader_id,
+        leader=user_to_brief(leader_user),
         created_at=ensure_utc(event.created_at) or utcnow(),
         updated_at=ensure_utc(event.updated_at) or utcnow(),
         readiness_pct=min(100, readiness_pct),

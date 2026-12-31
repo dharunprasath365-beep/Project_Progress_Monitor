@@ -178,9 +178,11 @@ class EventCreate(BaseModel):
     venue: str = Field(default="", max_length=140)
     status: EventStatus = "active"
     stage: str = Field(default="Ideation", max_length=48)
+    event_url: str = Field(default="", max_length=500)
     repo_url: str = Field(default="", max_length=400)
     deck_url: str = Field(default="", max_length=400)
     paper_url: str = Field(default="", max_length=400)
+    leader_id: int | None = None
     member_ids: list[int] = Field(default_factory=list)
     add_starter_checklist: bool = True
 
@@ -195,9 +197,33 @@ class EventUpdate(BaseModel):
     venue: str | None = None
     status: EventStatus | None = None
     stage: str | None = Field(default=None, max_length=48)
+    event_url: str | None = Field(default=None, max_length=500)
     repo_url: str | None = Field(default=None, max_length=400)
     deck_url: str | None = Field(default=None, max_length=400)
     paper_url: str | None = Field(default=None, max_length=400)
+    leader_id: int | None = None
+
+
+class EventExtractRequest(BaseModel):
+    url: str = Field(min_length=4, max_length=500)
+
+
+class EventExtractOut(BaseModel):
+    event_url: str
+    title: str = ""
+    event_type: EventType = "hackathon"
+    organizer: str = ""
+    description: str = ""
+    venue: str = ""
+    submission_deadline: str | None = None
+    event_date: str | None = None
+    status: EventStatus = "active"
+    stage: str = "Ideation"
+    repo_url: str = ""
+    deck_url: str = ""
+    paper_url: str = ""
+    extracted_fields: list[str] = Field(default_factory=list)
+    warning: str | None = None
 
 
 class CategoryStat(BaseModel):
@@ -217,10 +243,13 @@ class EventSummary(BaseModel):
     venue: str
     status: str
     stage: str
+    event_url: str = ""
     repo_url: str
     deck_url: str
     paper_url: str
     owner_id: int | None = None
+    leader_id: int | None = None
+    leader: UserBrief | None = None
     created_at: datetime
     updated_at: datetime
     readiness_pct: int = 0

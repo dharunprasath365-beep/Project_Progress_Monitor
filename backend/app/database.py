@@ -115,6 +115,20 @@ def ensure_schema_migrations() -> None:
                     "ON team_members (team_id) WHERE role = 'TEAM_LEADER'"
                 )
             )
+        # Add event_url and leader_id attributes on events table
+        if inspector.has_table("events"):
+            event_cols = {col["name"] for col in inspector.get_columns("events")}
+            if "event_url" not in event_cols:
+                conn.execute(
+                    text("ALTER TABLE events ADD COLUMN event_url VARCHAR(500) NOT NULL DEFAULT ''")
+                )
+            if "leader_id" not in event_cols:
+                conn.execute(
+                    text("ALTER TABLE events ADD COLUMN leader_id INTEGER")
+                )
+            conn.execute(
+                text("UPDATE events SET leader_id = owner_id WHERE leader_id IS NULL AND owner_id IS NOT NULL")
+            )
 
 
 def init_schema() -> None:

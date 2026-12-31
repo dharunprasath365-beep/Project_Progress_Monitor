@@ -55,10 +55,12 @@ class Event(Base):
     venue: Mapped[str] = mapped_column(String(140), default="", nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="active", nullable=False, index=True)
     stage: Mapped[str] = mapped_column(String(48), default="Ideation", nullable=False)
+    event_url: Mapped[str] = mapped_column(String(500), default="", nullable=False)
     repo_url: Mapped[str] = mapped_column(String(400), default="", nullable=False)
     deck_url: Mapped[str] = mapped_column(String(400), default="", nullable=False)
     paper_url: Mapped[str] = mapped_column(String(400), default="", nullable=False)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    leader_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 

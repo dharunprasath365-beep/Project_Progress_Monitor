@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
-import { Rocket } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Crown, Link2, Loader2, Rocket, Sparkles } from 'lucide-react'
 import { api } from '../lib/api'
-import { EVENT_STAGES, toLocalDateTimeInput } from '../lib/constants'
+import { useAuth } from '../lib/auth'
+import { EVENT_STAGES, normalizeOptionalUrl, toLocalDateTimeInput } from '../lib/constants'
 import { useToast } from './Toast'
 import Modal from './Modal'
 
@@ -13,8 +14,10 @@ export default function EventModal({
   onSaved,
 }) {
   const toast = useToast()
+  const { user: currentUser } = useAuth()
   const isEdit = Boolean(existingEvent)
   const [form, setForm] = useState({
+    event_url: '',
     title: '',
     event_type: 'hackathon',
     organizer: '',
@@ -26,15 +29,22 @@ export default function EventModal({
     repo_url: '',
     deck_url: '',
     paper_url: '',
+    leader_id: '',
     add_starter_checklist: true,
     member_ids: [],
   })
   const [submitting, setSubmitting] = useState(false)
+  const [extracting, setExtracting] = useState(false)
+  const [extractNote, setExtractNote] = useState(null) // { tone: 'ok' | 'warn', text: string }
+  const lastExtractedUrlRef = useRef('')
 
   useEffect(() => {
     if (!open) return
+    setExtractNote(null)
+    lastExtractedUrlRef.current = ''
     if (existingEvent) {
       setForm({
+        event_url: existingEvent.event_url || '',
         title: existingEvent.title || '',
         event_type: existingEvent.event_type || 'hackathon',
         organizer: existingEvent.organizer || '',
@@ -48,12 +58,15 @@ export default function EventModal({
         repo_url: existingEvent.repo_url || '',
         deck_url: existingEvent.deck_url || '',
         paper_url: existingEvent.paper_url || '',
+        leader_id: String(existingEvent.leader_id || existingEvent.owner_id || currentUser?.id || ''),
         add_starter_checklist: false,
         member_ids: [],
       })
     } else {
       const fiveDays = new Date(Date.now() + 5 * 864e5).toISOString()
+      const defaultLeader = currentUser?.id || users[0]?.id || ''
       setForm({
+        event_url: '',
         title: '',
         event_type: 'hackathon',
         organizer: '',
@@ -65,19 +78,103 @@ export default function EventModal({
         repo_url: '',
         deck_url: '',
         paper_url: '',
+        leader_id: defaultLeader ? String(defaultLeader) : '',
         add_starter_checklist: true,
         member_ids: users.map((u) => u.id),
       })
     }
-  }, [open, existingEvent, users])
+  }, [open, existingEvent, users, currentUser?.id])
+
+  const runAutoFill = useCallback(
+    async (rawUrl, { forceOverwrite = true } = {}) => {
+      const normalized = normalizeOptionalUrl(rawUrl)
+      if (!normalized || normalized.length < 8) return
+      if (!/^https?:\/\/[^/\s]+\.[^/\s]+/i.test(normalized)) {
+        setExtractNote({ tone: 'warn', text: 'Enter a valid http:// or https:// event URL.' })
+        return
+      }
+      if (!forceOverwrite && lastExtractedUrlRef.current === normalized) return
+      lastExtractedUrlRef.current = normalized
+      setExtracting(true)
+      setExtractNote(null)
+      try {
+        const res = await api.extractEventFromUrl(normalized)
+        setForm((prev) => {
+          const pick = (nextVal, currentVal) => {
+            if (!nextVal) return currentVal
+            return forceOverwrite || !currentVal ? nextVal : currentVal
+          }
+          return {
+            ...prev,
+            event_url: res.event_url || normalized,
+            title: pick(res.title, prev.title),
+            event_type: forceOverwrite && res.event_type ? res.event_type : prev.event_type,
+            organizer: pick(res.organizer, prev.organizer),
+            description: pick(res.description, prev.description),
+            venue: pick(res.venue, prev.venue),
+            status: forceOverwrite && res.status ? res.status : prev.status,
+            stage: forceOverwrite && res.stage ? res.stage : prev.stage,
+            submission_deadline: res.submission_deadline
+              ? pick(toLocalDateTimeInput(res.submission_deadline), prev.submission_deadline)
+              : prev.submission_deadline,
+            repo_url: pick(res.repo_url, prev.repo_url),
+            deck_url: pick(res.deck_url, prev.deck_url),
+            paper_url: pick(res.paper_url, prev.paper_url),
+          }
+        })
+        const count = res.extracted_fields?.length || 0
+        if (res.warning) {
+          setExtractNote({ tone: 'warn', text: res.warning })
+          toast.info('Partial auto-fill applied — review and adjust details.')
+        } else {
+          setExtractNote({
+            tone: 'ok',
+            text: `Auto-filled ${count} field${count === 1 ? '' : 's'} from event URL. Review before launching.`,
+          })
+          toast.success(`Auto-filled ${count} fields from event URL!`)
+        }
+      } catch (err) {
+        setExtractNote({ tone: 'warn', text: err.message })
+        toast.error(err.message)
+      } finally {
+        setExtracting(false)
+      }
+    },
+    [toast]
+  )
+
+  const handleEventUrlPaste = (e) => {
+    const pasted = (e.clipboardData?.getData('text') || '').trim()
+    if (!pasted) return
+    const looksLikeUrl = /^(?:https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(?:\/.*)?$/i.test(pasted)
+    if (looksLikeUrl) {
+      setTimeout(() => {
+        runAutoFill(pasted, { forceOverwrite: !isEdit })
+      }, 40)
+    }
+  }
 
   const toggleMember = (id) => {
-    setForm((prev) => ({
-      ...prev,
-      member_ids: prev.member_ids.includes(id)
-        ? prev.member_ids.filter((m) => m !== id)
-        : [...prev.member_ids, id],
-    }))
+    setForm((prev) => {
+      if (String(id) === String(prev.leader_id)) return prev // Leader is always a member
+      return {
+        ...prev,
+        member_ids: prev.member_ids.includes(id)
+          ? prev.member_ids.filter((m) => m !== id)
+          : [...prev.member_ids, id],
+      }
+    })
+  }
+
+  const handleLeaderChange = (newLeaderId) => {
+    setForm((prev) => {
+      const numericId = newLeaderId ? Number(newLeaderId) : null
+      const nextMembers =
+        numericId && !prev.member_ids.includes(numericId)
+          ? [...prev.member_ids, numericId]
+          : prev.member_ids
+      return { ...prev, leader_id: newLeaderId, member_ids: nextMembers }
+    })
   }
 
   const handleSubmit = async (e) => {
@@ -99,9 +196,11 @@ export default function EventModal({
         submission_deadline: form.submission_deadline
           ? new Date(form.submission_deadline).toISOString()
           : null,
-        repo_url: form.repo_url.trim(),
-        deck_url: form.deck_url.trim(),
-        paper_url: form.paper_url.trim(),
+        event_url: normalizeOptionalUrl(form.event_url),
+        repo_url: normalizeOptionalUrl(form.repo_url),
+        deck_url: normalizeOptionalUrl(form.deck_url),
+        paper_url: normalizeOptionalUrl(form.paper_url),
+        leader_id: form.leader_id ? Number(form.leader_id) : null,
       }
       let saved
       if (isEdit) {
@@ -130,9 +229,62 @@ export default function EventModal({
       onClose={onClose}
       size="lg"
       title={isEdit ? 'Edit Participation Track' : 'New Hackathon, Competition or Paper'}
-      subtitle={isEdit ? 'Update links, deadline, stage, or status.' : 'Track deliverables, frequent updates, team praise, and reminders in one workspace.'}
+      subtitle={
+        isEdit
+          ? 'Update team leader, links, deadline, stage, or status.'
+          : 'Paste an Event URL to auto-fill details, then choose your Team Leader.'
+      }
     >
       <form onSubmit={handleSubmit} className="space-y-4">
+        {/* Event URL Auto-fill */}
+        <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-3.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-900">
+              <Link2 className="h-3.5 w-3.5 text-indigo-600" />
+              Event URL (optional — paste to auto-fill)
+            </label>
+            {extracting && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-700">
+                <Loader2 className="h-3 w-3 animate-spin" />
+                Fetching details...
+              </span>
+            )}
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              inputMode="url"
+              value={form.event_url}
+              onPaste={handleEventUrlPaste}
+              onChange={(e) => setForm({ ...form, event_url: e.target.value })}
+              placeholder="Paste Devpost, Unstop, Devfolio, Kaggle, IEEE, arXiv, or Luma URL..."
+              className="flex-1 rounded-xl border border-indigo-200 bg-white px-3.5 py-2 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/15"
+            />
+            <button
+              type="button"
+              onClick={() => runAutoFill(form.event_url, { forceOverwrite: true })}
+              disabled={extracting || !form.event_url.trim()}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 transition cursor-pointer shrink-0"
+            >
+              {extracting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              Auto-fill
+            </button>
+          </div>
+          {extractNote && (
+            <p
+              className={`text-[11px] font-medium ${
+                extractNote.tone === 'warn' ? 'text-amber-800' : 'text-emerald-700'
+              }`}
+            >
+              {extractNote.text}
+            </p>
+          )}
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="sm:col-span-2">
             <label className="block text-xs font-semibold text-slate-700 mb-1">Title</label>
@@ -159,7 +311,26 @@ export default function EventModal({
           </div>
         </div>
 
+        {/* Team Leader selector */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 mb-1">
+              <Crown className="h-3.5 w-3.5 text-amber-500" />
+              Team Leader
+            </label>
+            <select
+              value={form.leader_id}
+              onChange={(e) => handleLeaderChange(e.target.value)}
+              className="w-full rounded-xl border border-amber-300 bg-amber-50/40 px-3 py-2 text-sm font-medium text-slate-900 focus:border-amber-500 focus:outline-none"
+            >
+              {users.map((u) => (
+                <option key={u.id} value={String(u.id)}>
+                  {u.name}
+                  {u.id === currentUser?.id ? ' (You)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Organizer</label>
             <input
@@ -179,6 +350,19 @@ export default function EventModal({
               className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
             />
           </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Venue / Mode</label>
+            <input
+              type="text"
+              value={form.venue}
+              onChange={(e) => setForm({ ...form, venue: e.target.value })}
+              placeholder="Online / Campus Hall"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Stage</label>
             <select
@@ -190,19 +374,6 @@ export default function EventModal({
                 <option key={st} value={st}>{st}</option>
               ))}
             </select>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Venue / Mode</label>
-            <input
-              type="text"
-              value={form.venue}
-              onChange={(e) => setForm({ ...form, venue: e.target.value })}
-              placeholder="Online / Campus Hall"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-            />
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Status</label>
@@ -232,9 +403,12 @@ export default function EventModal({
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">GitHub / Code URL</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              GitHub / Code URL <span className="font-normal text-slate-400">(optional)</span>
+            </label>
             <input
-              type="url"
+              type="text"
+              inputMode="url"
               value={form.repo_url}
               onChange={(e) => setForm({ ...form, repo_url: e.target.value })}
               placeholder="https://github.com/..."
@@ -242,9 +416,12 @@ export default function EventModal({
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">PPT / Deck URL</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              PPT / Deck URL <span className="font-normal text-slate-400">(optional)</span>
+            </label>
             <input
-              type="url"
+              type="text"
+              inputMode="url"
               value={form.deck_url}
               onChange={(e) => setForm({ ...form, deck_url: e.target.value })}
               placeholder="https://docs.google.com/..."
@@ -252,9 +429,12 @@ export default function EventModal({
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Paper / Overleaf URL</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Paper / Overleaf URL <span className="font-normal text-slate-400">(optional)</span>
+            </label>
             <input
-              type="url"
+              type="text"
+              inputMode="url"
               value={form.paper_url}
               onChange={(e) => setForm({ ...form, paper_url: e.target.value })}
               placeholder="https://overleaf.com/..."
@@ -267,23 +447,36 @@ export default function EventModal({
           <>
             {users.length > 0 && (
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Participating Team Members</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Participating Team Members
+                </label>
                 <div className="flex flex-wrap gap-2">
                   {users.map((u) => {
-                    const checked = form.member_ids.includes(u.id)
+                    const isLeader = String(u.id) === String(form.leader_id)
+                    const checked = isLeader || form.member_ids.includes(u.id)
                     return (
                       <button
                         key={u.id}
                         type="button"
                         onClick={() => toggleMember(u.id)}
-                        className={`rounded-full border px-3 py-1 text-xs font-medium transition cursor-pointer ${
-                          checked
-                            ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
-                            : 'border-slate-200 bg-white text-slate-600'
+                        title={isLeader ? 'Selected Team Leader is always included' : 'Toggle member'}
+                        className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition cursor-pointer ${
+                          isLeader
+                            ? 'border-amber-300 bg-amber-50 text-amber-900 font-semibold'
+                            : checked
+                              ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                              : 'border-slate-200 bg-white text-slate-600'
                         }`}
                       >
-                        {checked ? '✓ ' : '+ '}
+                        {isLeader ? (
+                          <Crown className="h-3 w-3 text-amber-600" />
+                        ) : checked ? (
+                          '✓ '
+                        ) : (
+                          '+ '
+                        )}
                         {u.name}
+                        {isLeader ? ' (Lead)' : ''}
                       </button>
                     )
                   })}

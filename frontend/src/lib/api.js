@@ -93,6 +93,8 @@ export const api = {
   event: (id) => apiRequest(`/api/events/${id}`),
   createEvent: (payload) =>
     apiRequest('/api/events', { method: 'POST', body: payload }),
+  extractEventFromUrl: (url) =>
+    apiRequest('/api/events/extract-from-url', { method: 'POST', body: { url } }),
   updateEvent: (id, payload) =>
     apiRequest(`/api/events/${id}`, { method: 'PATCH', body: payload }),
   deleteEvent: (id) =>

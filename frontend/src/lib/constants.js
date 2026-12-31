@@ -209,6 +209,15 @@ export function safeHref(url = '') {
   }
 }
 
+export function normalizeOptionalUrl(raw = '') {
+  const s = String(raw || '').trim()
+  if (!s) return ''
+  if (/^[a-zA-Z][a-zA-Z0-9+.\-]*:/.test(s)) {
+    return s
+  }
+  return `https://${s}`
+}
+
 export function buildWhatsAppUrl({ phone = '', text = '' }) {
   const digits = cleanWhatsAppDigits(phone)
   const encoded = encodeURIComponent(text || '')

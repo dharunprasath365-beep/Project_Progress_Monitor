@@ -34,6 +34,8 @@ from app.schemas import (
     DeliverableUpdate,
     DigestResponse,
     EventCreate,
+    EventExtractOut,
+    EventExtractRequest,
     EventMemberAdd,
     EventSummary,
     EventUpdate,
@@ -73,6 +75,7 @@ from app.integrations import router as integrations_router
 from app.assistant import router as assistant_router
 from app.meetings import dispatch_due_meeting_reminders, router as meetings_router
 from app.leadership import router as leadership_router
+from app.url_extractor import extract_event_from_url
 
 AVATAR_PALETTE = [
     "#4F46E5",
@@ -344,12 +347,25 @@ def list_events(
     return [build_event_summary(db, ev) for ev in events]
 
 
+@app.post("/api/events/extract-from-url", response_model=EventExtractOut)
+def extract_event_url(
+    payload: EventExtractRequest,
+    current_user: User = Depends(get_current_user),
+):
+    check_rate_limit(f"extract:{current_user.id}", max_requests=15, window_seconds=60)
+    return extract_event_from_url(payload.url)
+
+
 @app.post("/api/events", response_model=EventSummary, status_code=status.HTTP_201_CREATED)
 def create_event(
     payload: EventCreate,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    chosen_leader_id = payload.leader_id if payload.leader_id is not None else current_user.id
+    if not db.get(User, chosen_leader_id):
+        raise HTTPException(status_code=404, detail="Selected Team Leader user not found")
+
     ev = Event(
         title=payload.title.strip(),
         event_type=payload.event_type,
@@ -360,16 +376,19 @@ def create_event(
         venue=payload.venue.strip(),
         status=payload.status,
         stage=payload.stage.strip() or "Ideation",
+        event_url=sanitize_http_url(payload.event_url, "Event URL"),
         repo_url=sanitize_http_url(payload.repo_url, "Repository URL"),
         deck_url=sanitize_http_url(payload.deck_url, "Deck URL"),
         paper_url=sanitize_http_url(payload.paper_url, "Paper URL"),
         owner_id=current_user.id,
+        leader_id=chosen_leader_id,
     )
     db.add(ev)
     db.flush()
 
     member_ids = set(payload.member_ids)
     member_ids.add(current_user.id)
+    member_ids.add(chosen_leader_id)
     for uid in member_ids:
         user = db.get(User, uid)
         if user:
@@ -377,12 +396,12 @@ def create_event(
                 EventMember(
                     event_id=ev.id,
                     user_id=uid,
-                    event_role="Lead" if uid == current_user.id else "Builder",
+                    event_role="Lead" if uid == chosen_leader_id else "Builder",
                 )
             )
 
     if payload.add_starter_checklist:
-        create_starter_deliverables(db, ev, current_user.id)
+        create_starter_deliverables(db, ev, chosen_leader_id)
 
     db.add(
         ProgressUpdate(
@@ -437,16 +456,40 @@ def update_event(
         if field in data:
             data[field] = ensure_utc(data[field])
     for url_field, label in (
+        ("event_url", "Event URL"),
         ("repo_url", "Repository URL"),
         ("deck_url", "Deck URL"),
         ("paper_url", "Paper URL"),
     ):
         if url_field in data:
             data[url_field] = sanitize_http_url(data[url_field], label)
+
+    new_leader_id = data.pop("leader_id", None) if "leader_id" in data else None
+    leader_field_provided = "leader_id" in payload.model_fields_set and new_leader_id is not None
+    if leader_field_provided:
+        if not db.get(User, new_leader_id):
+            raise HTTPException(status_code=404, detail="Selected Team Leader user not found")
+
     for key, value in data.items():
         if isinstance(value, str):
             value = value.strip()
         setattr(ev, key, value)
+
+    if leader_field_provided:
+        ev.leader_id = new_leader_id
+        memberships = list(
+            db.scalars(select(EventMember).where(EventMember.event_id == event_id)).all()
+        )
+        found_member = None
+        for m in memberships:
+            if m.user_id == new_leader_id:
+                found_member = m
+                m.event_role = "Lead"
+            elif m.event_role.strip().lower() == "lead":
+                m.event_role = "Builder"
+        if found_member is None:
+            db.add(EventMember(event_id=event_id, user_id=new_leader_id, event_role="Lead"))
+
     db.commit()
     db.refresh(ev)
     return build_event_summary(db, ev)
@@ -496,14 +539,23 @@ def add_event_member(
             EventMember.user_id == payload.user_id,
         )
     )
+    role_val = payload.event_role.strip() or (existing.event_role if existing else "Builder")
+    if role_val.lower() == "lead":
+        ev.leader_id = payload.user_id
+        others = list(
+            db.scalars(select(EventMember).where(EventMember.event_id == event_id)).all()
+        )
+        for m in others:
+            if m.user_id != payload.user_id and m.event_role.strip().lower() == "lead":
+                m.event_role = "Builder"
     if existing:
-        existing.event_role = payload.event_role.strip() or existing.event_role
+        existing.event_role = role_val
     else:
         db.add(
             EventMember(
                 event_id=event_id,
                 user_id=payload.user_id,
-                event_role=payload.event_role.strip() or "Builder",
+                event_role=role_val,
             )
         )
     db.commit()
@@ -534,6 +586,8 @@ def remove_event_member(
     )
     if membership:
         db.delete(membership)
+        if ev.leader_id == user_id:
+            ev.leader_id = ev.owner_id if ev.owner_id != user_id else None
         db.commit()
     db.refresh(ev)
     return build_event_summary(db, ev)
