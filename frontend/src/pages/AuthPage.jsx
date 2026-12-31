@@ -121,7 +121,7 @@ export default function AuthPage() {
       </div>
 
       {/* Auth form panel */}
-      <div className="lg:col-span-6 xl:col-span-5 flex flex-col justify-center px-5 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))] sm:px-12 relative">
+      <div className="lg:col-span-6 xl:col-span-5 flex flex-col justify-center px-5 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(6rem,env(safe-area-inset-bottom))] lg:pb-12 sm:px-12 relative">
         <div className="absolute top-[max(1rem,env(safe-area-inset-top))] right-4 sm:top-6 sm:right-6">
           <ThemeToggle compact />
         </div>
