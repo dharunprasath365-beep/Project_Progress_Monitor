@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowRight, Award, BellRing, CheckCircle2, Users, Zap } from 'lucide-react'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -270,6 +270,18 @@ export default function AuthPage() {
               <ArrowRight className="h-4 w-4" />
             </button>
           </form>
+
+          <p className="mt-6 text-center text-[11px] text-slate-400">
+            By continuing, you agree to our{' '}
+            <Link to="/terms" className="font-medium text-indigo-600 hover:underline">
+              Terms of Service
+            </Link>{' '}
+            and{' '}
+            <Link to="/privacy" className="font-medium text-indigo-600 hover:underline">
+              Privacy Policy
+            </Link>
+            .
+          </p>
         </div>
       </div>
     </div>

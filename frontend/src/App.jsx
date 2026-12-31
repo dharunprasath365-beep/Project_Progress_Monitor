@@ -14,6 +14,7 @@ import PraisePage from './pages/PraisePage'
 import TeamPage from './pages/TeamPage'
 import ProfilePage from './pages/ProfilePage'
 import MeetingsPage from './pages/MeetingsPage'
+import { PrivacyPolicyPage, TermsPage } from './pages/LegalPages'
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth()
@@ -54,6 +55,8 @@ export default function App() {
                 }
               />
               <Route path="/auth/callback" element={<OAuthCallbackPage />} />
+              <Route path="/privacy" element={<PrivacyPolicyPage />} />
+              <Route path="/terms" element={<TermsPage />} />
               <Route
                 element={
                   <ProtectedRoute>
