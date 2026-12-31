@@ -5,7 +5,8 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from sqlalchemy import select
+from fastapi import HTTPException
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.database import ensure_utc, utcnow
@@ -374,15 +375,79 @@ def update_to_out(u: ProgressUpdate, current_user_id: int) -> ProgressUpdateOut:
     )
 
 
+def get_accessible_event_ids(db: Session, user: User) -> set[int]:
+    """Return event IDs visible to `user`: admins see all; others only see events they belong to, own, or lead."""
+    if user.is_admin:
+        return set(db.scalars(select(Event.id)).all())
+    member_ev_ids = set(
+        db.scalars(select(EventMember.event_id).where(EventMember.user_id == user.id)).all()
+    )
+    own_or_lead_ids = set(
+        db.scalars(
+            select(Event.id).where(
+                or_(Event.owner_id == user.id, Event.leader_id == user.id)
+            )
+        ).all()
+    )
+    return member_ev_ids | own_or_lead_ids
+
+
+def get_teammate_user_ids(db: Session, user: User, allowed_event_ids: set[int] | None = None) -> set[int]:
+    """Return user IDs sharing at least one accessible event with `user`, always including self."""
+    if user.is_admin:
+        return set(db.scalars(select(User.id)).all())
+    ev_ids = allowed_event_ids if allowed_event_ids is not None else get_accessible_event_ids(db, user)
+    teammates = {user.id}
+    if ev_ids:
+        teammates.update(
+            db.scalars(select(EventMember.user_id).where(EventMember.event_id.in_(ev_ids))).all()
+        )
+        for ev in db.scalars(select(Event).where(Event.id.in_(ev_ids))).all():
+            if ev.owner_id:
+                teammates.add(ev.owner_id)
+            if ev.leader_id:
+                teammates.add(ev.leader_id)
+    return teammates
+
+
+def require_event_access(db: Session, user: User, event_id: int) -> Event:
+    """Ensure `event_id` exists and `user` is a member, owner, leader, or workspace admin."""
+    ev = db.get(Event, event_id)
+    if not ev:
+        raise HTTPException(status_code=404, detail="Event not found")
+    if user.is_admin or ev.owner_id == user.id or ev.leader_id == user.id:
+        return ev
+    is_member = bool(
+        db.scalar(
+            select(EventMember.id).where(
+                EventMember.event_id == event_id,
+                EventMember.user_id == user.id,
+            )
+        )
+    )
+    if not is_member:
+        raise HTTPException(
+            status_code=403,
+            detail="You do not have access to this team's event details",
+        )
+    return ev
+
+
 def load_updates_with_relations(
     db: Session,
     *,
     event_id: int | None = None,
+    allowed_event_ids: set[int] | None = None,
     category: str | None = None,
     status_tag: str | None = None,
     search: str | None = None,
     limit: int = 100,
 ) -> list[ProgressUpdate]:
+    if allowed_event_ids is not None:
+        if not allowed_event_ids:
+            return []
+        if event_id is not None and event_id not in allowed_event_ids:
+            return []
     stmt = (
         select(ProgressUpdate)
         .options(
@@ -398,6 +463,8 @@ def load_updates_with_relations(
     )
     if event_id is not None:
         stmt = stmt.where(ProgressUpdate.event_id == event_id)
+    elif allowed_event_ids is not None:
+        stmt = stmt.where(ProgressUpdate.event_id.in_(allowed_event_ids))
     if category:
         stmt = stmt.where(ProgressUpdate.category == category)
     if status_tag:
@@ -553,18 +620,55 @@ def create_starter_deliverables(db: Session, event: Event, owner_id: int | None)
         )
 
 
-def compute_leaderboard(db: Session) -> list[LeaderboardRow]:
+def compute_leaderboard(db: Session, current_user: User | None = None) -> list[LeaderboardRow]:
     now = utcnow()
-    users = list(db.scalars(select(User).order_by(User.name.asc())).all())
-    updates = list(
-        db.scalars(
-            select(ProgressUpdate).options(selectinload(ProgressUpdate.reactions))
-        ).all()
-    )
-    deliverables = list(
-        db.scalars(select(Deliverable).where(Deliverable.status == "done")).all()
-    )
-    praises = list(db.scalars(select(Praise)).all())
+    if current_user is not None and not current_user.is_admin:
+        allowed_ev_ids = get_accessible_event_ids(db, current_user)
+        teammate_ids = get_teammate_user_ids(db, current_user, allowed_ev_ids)
+        users = list(
+            db.scalars(select(User).where(User.id.in_(teammate_ids)).order_by(User.name.asc())).all()
+        )
+        updates = (
+            list(
+                db.scalars(
+                    select(ProgressUpdate)
+                    .options(selectinload(ProgressUpdate.reactions))
+                    .where(ProgressUpdate.event_id.in_(allowed_ev_ids))
+                ).all()
+            )
+            if allowed_ev_ids
+            else []
+        )
+        deliverables = (
+            list(
+                db.scalars(
+                    select(Deliverable).where(
+                        Deliverable.status == "done",
+                        Deliverable.event_id.in_(allowed_ev_ids),
+                    )
+                ).all()
+            )
+            if allowed_ev_ids
+            else []
+        )
+        praise_filter = or_(
+            Praise.from_user_id == current_user.id,
+            Praise.to_user_id == current_user.id,
+        )
+        if allowed_ev_ids:
+            praise_filter = or_(Praise.event_id.in_(allowed_ev_ids), praise_filter)
+        praises = list(db.scalars(select(Praise).where(praise_filter)).all())
+    else:
+        users = list(db.scalars(select(User).order_by(User.name.asc())).all())
+        updates = list(
+            db.scalars(
+                select(ProgressUpdate).options(selectinload(ProgressUpdate.reactions))
+            ).all()
+        )
+        deliverables = list(
+            db.scalars(select(Deliverable).where(Deliverable.status == "done")).all()
+        )
+        praises = list(db.scalars(select(Praise)).all())
 
     u_count: dict[int, int] = defaultdict(int)
     rx_received: dict[int, int] = defaultdict(int)
@@ -615,8 +719,14 @@ def compute_leaderboard(db: Session) -> list[LeaderboardRow]:
     return rows
 
 
-def generate_smart_reminders(db: Session, creator_id: int) -> list[Reminder]:
-    """Idempotently scan deliverables, deadlines, and check-ins to create reminders."""
+def generate_smart_reminders(
+    db: Session,
+    creator_id: int,
+    allowed_event_ids: set[int] | None = None,
+) -> list[Reminder]:
+    """Idempotently scan accessible deliverables, deadlines, and check-ins to create reminders."""
+    if allowed_event_ids is not None and not allowed_event_ids:
+        return []
     now = utcnow()
     created: list[Reminder] = []
 
@@ -629,13 +739,14 @@ def generate_smart_reminders(db: Session, creator_id: int) -> list[Reminder]:
     )
 
     # 1. Deliverables overdue or due within 48 hours
-    deliverables = list(
-        db.scalars(
-            select(Deliverable)
-            .options(joinedload(Deliverable.event), joinedload(Deliverable.owner))
-            .where(Deliverable.status != "done", Deliverable.due_at.is_not(None))
-        ).all()
+    deliv_stmt = (
+        select(Deliverable)
+        .options(joinedload(Deliverable.event), joinedload(Deliverable.owner))
+        .where(Deliverable.status != "done", Deliverable.due_at.is_not(None))
     )
+    if allowed_event_ids is not None:
+        deliv_stmt = deliv_stmt.where(Deliverable.event_id.in_(allowed_event_ids))
+    deliverables = list(db.scalars(deliv_stmt).all())
     for d in deliverables:
         due = ensure_utc(d.due_at)
         if not due or d.event.status in {"completed", "submitted"}:
@@ -670,13 +781,14 @@ def generate_smart_reminders(db: Session, creator_id: int) -> list[Reminder]:
             existing_keys.add(key)
 
     # 2. Active event members with no progress update in 24+ hours
-    active_events = list(
-        db.scalars(
-            select(Event)
-            .options(selectinload(Event.members).joinedload(EventMember.user))
-            .where(Event.status == "active")
-        ).all()
+    active_ev_stmt = (
+        select(Event)
+        .options(selectinload(Event.members).joinedload(EventMember.user))
+        .where(Event.status == "active")
     )
+    if allowed_event_ids is not None:
+        active_ev_stmt = active_ev_stmt.where(Event.id.in_(allowed_event_ids))
+    active_events = list(db.scalars(active_ev_stmt).all())
     updates = list(db.scalars(select(ProgressUpdate)).all())
     latest_by_event_user: dict[tuple[int, int], datetime] = {}
     for u in updates:
@@ -723,9 +835,23 @@ def generate_smart_reminders(db: Session, creator_id: int) -> list[Reminder]:
     return created
 
 
-def build_overview(db: Session, current_user_id: int) -> DashboardOverview:
+def build_overview(db: Session, current_user: User) -> DashboardOverview:
     now = utcnow()
-    events = list(db.scalars(select(Event).order_by(Event.submission_deadline.asc())).all())
+    allowed_ids = None if current_user.is_admin else get_accessible_event_ids(db, current_user)
+    if allowed_ids is not None:
+        events = (
+            list(
+                db.scalars(
+                    select(Event)
+                    .where(Event.id.in_(allowed_ids))
+                    .order_by(Event.submission_deadline.asc())
+                ).all()
+            )
+            if allowed_ids
+            else []
+        )
+    else:
+        events = list(db.scalars(select(Event).order_by(Event.submission_deadline.asc())).all())
     event_summaries = [build_event_summary(db, ev) for ev in events]
 
     active_summaries = [e for e in event_summaries if e.status == "active"]
@@ -736,36 +862,68 @@ def build_overview(db: Session, current_user_id: int) -> DashboardOverview:
     )
 
     week_ago = now - timedelta(days=7)
-    all_updates = list(db.scalars(select(ProgressUpdate)).all())
+    if allowed_ids is not None:
+        all_updates = (
+            list(db.scalars(select(ProgressUpdate).where(ProgressUpdate.event_id.in_(allowed_ids))).all())
+            if allowed_ids
+            else []
+        )
+    else:
+        all_updates = list(db.scalars(select(ProgressUpdate)).all())
     updates_this_week = sum(
         1 for u in all_updates if (ensure_utc(u.created_at) or now) >= week_ago
     )
 
-    reminders = list(
-        db.scalars(
-            select(Reminder)
-            .options(
-                joinedload(Reminder.event),
-                joinedload(Reminder.assignee),
-                joinedload(Reminder.created_by),
-            )
-            .order_by(Reminder.due_at.asc())
-        ).all()
+    rem_stmt = (
+        select(Reminder)
+        .options(
+            joinedload(Reminder.event),
+            joinedload(Reminder.assignee),
+            joinedload(Reminder.created_by),
+        )
+        .order_by(Reminder.due_at.asc())
     )
+    if allowed_ids is not None:
+        personal_rem = (Reminder.event_id.is_(None)) & (
+            (Reminder.assignee_id == current_user.id) | (Reminder.created_by_id == current_user.id)
+        )
+        rem_stmt = rem_stmt.where(
+            or_(Reminder.event_id.in_(allowed_ids), personal_rem) if allowed_ids else personal_rem
+        )
+    reminders = list(db.scalars(rem_stmt).all())
     open_reminders = [reminder_to_out(r, now) for r in reminders if r.status != "done"]
     overdue_count = sum(1 for r in open_reminders if r.is_overdue)
 
-    deliverables = list(
-        db.scalars(
-            select(Deliverable)
-            .options(joinedload(Deliverable.event), joinedload(Deliverable.owner))
-            .where(Deliverable.status != "done")
-            .order_by(Deliverable.due_at.asc())
-        ).all()
-    )
+    if allowed_ids is not None:
+        deliverables = (
+            list(
+                db.scalars(
+                    select(Deliverable)
+                    .options(joinedload(Deliverable.event), joinedload(Deliverable.owner))
+                    .where(Deliverable.status != "done", Deliverable.event_id.in_(allowed_ids))
+                    .order_by(Deliverable.due_at.asc())
+                ).all()
+            )
+            if allowed_ids
+            else []
+        )
+        all_deliverables = (
+            list(db.scalars(select(Deliverable).where(Deliverable.event_id.in_(allowed_ids))).all())
+            if allowed_ids
+            else []
+        )
+    else:
+        deliverables = list(
+            db.scalars(
+                select(Deliverable)
+                .options(joinedload(Deliverable.event), joinedload(Deliverable.owner))
+                .where(Deliverable.status != "done")
+                .order_by(Deliverable.due_at.asc())
+            ).all()
+        )
+        all_deliverables = list(db.scalars(select(Deliverable)).all())
     due_soon_deliverables = [deliverable_to_out(d) for d in deliverables[:6]]
 
-    all_deliverables = list(db.scalars(select(Deliverable)).all())
     cat_agg: dict[str, dict[str, int]] = defaultdict(lambda: {"total": 0, "done": 0})
     for d in all_deliverables:
         cat_agg[d.category]["total"] += 1
@@ -777,23 +935,33 @@ def build_overview(db: Session, current_user_id: int) -> DashboardOverview:
     ]
 
     recent_updates = [
-        update_to_out(u, current_user_id)
-        for u in load_updates_with_relations(db, limit=6)
+        update_to_out(u, current_user.id)
+        for u in load_updates_with_relations(db, allowed_event_ids=allowed_ids, limit=6)
     ]
 
-    praises = list(
-        db.scalars(
-            select(Praise)
-            .options(
-                joinedload(Praise.event),
-                joinedload(Praise.from_user),
-                joinedload(Praise.to_user),
-            )
-            .order_by(Praise.created_at.desc())
-            .limit(5)
-        ).all()
+    praise_stmt = (
+        select(Praise)
+        .options(
+            joinedload(Praise.event),
+            joinedload(Praise.from_user),
+            joinedload(Praise.to_user),
+        )
+        .order_by(Praise.created_at.desc())
     )
-    total_praises = len(list(db.scalars(select(Praise.id)).all()))
+    if allowed_ids is not None:
+        personal_praise = (Praise.event_id.is_(None)) & (
+            (Praise.from_user_id == current_user.id) | (Praise.to_user_id == current_user.id)
+        )
+        praise_cond = (
+            or_(Praise.event_id.in_(allowed_ids), personal_praise)
+            if allowed_ids
+            else personal_praise
+        )
+        praise_stmt = praise_stmt.where(praise_cond)
+        total_praises = len(list(db.scalars(select(Praise.id).where(praise_cond)).all()))
+    else:
+        total_praises = len(list(db.scalars(select(Praise.id)).all()))
+    praises = list(db.scalars(praise_stmt.limit(5)).all())
 
     # Put active events with nearest deadline first.
     def _sort_key(e: EventSummary):
@@ -817,16 +985,16 @@ def build_overview(db: Session, current_user_id: int) -> DashboardOverview:
         recent_praises=[praise_to_out(p) for p in praises],
         pending_reminders=open_reminders[:6],
         category_readiness=category_readiness,
-        leaderboard=compute_leaderboard(db),
+        leaderboard=compute_leaderboard(db, current_user),
     )
 
 
-def build_digest(db: Session, event_id: int | None = None) -> DigestResponse:
+def build_digest(db: Session, current_user: User, event_id: int | None = None) -> DigestResponse:
     now = utcnow()
     if event_id is not None:
-        event = db.get(Event, event_id)
-        title = f"{event.title} — Team Standup Digest" if event else "Standup Digest"
-        summaries = [build_event_summary(db, event)] if event else []
+        event = require_event_access(db, current_user, event_id)
+        title = f"{event.title} — Team Standup Digest"
+        summaries = [build_event_summary(db, event)]
         updates = load_updates_with_relations(db, event_id=event_id, limit=8)
         reminders = list(
             db.scalars(
@@ -838,17 +1006,37 @@ def build_digest(db: Session, event_id: int | None = None) -> DigestResponse:
             ).all()
         )
     else:
+        allowed_ids = None if current_user.is_admin else get_accessible_event_ids(db, current_user)
         title = "HackPulse — Team Progress & Reminder Digest"
-        events = list(
-            db.scalars(select(Event).where(Event.status.in_(["active", "upcoming"]))).all()
-        )
+        if allowed_ids is not None:
+            events = (
+                list(
+                    db.scalars(
+                        select(Event).where(
+                            Event.id.in_(allowed_ids),
+                            Event.status.in_(["active", "upcoming"]),
+                        )
+                    ).all()
+                )
+                if allowed_ids
+                else []
+            )
+            personal_rem = (Reminder.event_id.is_(None)) & (
+                (Reminder.assignee_id == current_user.id) | (Reminder.created_by_id == current_user.id)
+            )
+            rem_cond = or_(Reminder.event_id.in_(allowed_ids), personal_rem) if allowed_ids else personal_rem
+        else:
+            events = list(
+                db.scalars(select(Event).where(Event.status.in_(["active", "upcoming"]))).all()
+            )
+            rem_cond = True
         summaries = [build_event_summary(db, ev) for ev in events]
-        updates = load_updates_with_relations(db, limit=8)
+        updates = load_updates_with_relations(db, allowed_event_ids=allowed_ids, limit=8)
         reminders = list(
             db.scalars(
                 select(Reminder)
                 .options(joinedload(Reminder.assignee), joinedload(Reminder.event))
-                .where(Reminder.status != "done")
+                .where(rem_cond, Reminder.status != "done")
                 .order_by(Reminder.due_at.asc())
                 .limit(8)
             ).all()

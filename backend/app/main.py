@@ -6,7 +6,7 @@ from datetime import timedelta
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.auth import create_access_token, get_current_user, hash_password, verify_password
@@ -64,9 +64,12 @@ from app.services import (
     create_starter_deliverables,
     deliverable_to_out,
     generate_smart_reminders,
+    get_accessible_event_ids,
+    get_teammate_user_ids,
     load_updates_with_relations,
     praise_to_out,
     reminder_to_out,
+    require_event_access,
     update_to_out,
     user_to_brief,
 )
@@ -265,11 +268,24 @@ def update_me(
 
 @app.get("/api/users", response_model=list[UserBrief])
 def list_users(
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     users = list(db.scalars(select(User).order_by(User.name.asc())).all())
-    return [user_to_brief(u) for u in users if u is not None]
+    teammate_ids = (
+        None
+        if current_user.is_admin
+        else get_teammate_user_ids(db, current_user)
+    )
+    out = []
+    for u in users:
+        brief = user_to_brief(u)
+        if brief is None:
+            continue
+        if teammate_ids is not None and u.id not in teammate_ids:
+            brief.whatsapp_number = ""
+        out.append(brief)
+    return out
 
 
 @app.delete("/api/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -304,24 +320,24 @@ def dashboard_overview(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return build_overview(db, current_user.id)
+    return build_overview(db, current_user)
 
 
 @app.get("/api/leaderboard", response_model=list[LeaderboardRow])
 def leaderboard(
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return compute_leaderboard(db)
+    return compute_leaderboard(db, current_user)
 
 
 @app.get("/api/digest", response_model=DigestResponse)
 def digest(
     event_id: int | None = Query(default=None),
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return build_digest(db, event_id=event_id)
+    return build_digest(db, current_user, event_id=event_id)
 
 
 # ---------------------------------------------------------------------------
@@ -332,10 +348,15 @@ def list_events(
     event_type: str | None = Query(default=None),
     event_status: str | None = Query(default=None, alias="status"),
     search: str | None = Query(default=None),
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    allowed_ids = None if current_user.is_admin else get_accessible_event_ids(db, current_user)
+    if allowed_ids is not None and not allowed_ids:
+        return []
     stmt = select(Event).order_by(Event.submission_deadline.asc(), Event.created_at.desc())
+    if allowed_ids is not None:
+        stmt = stmt.where(Event.id.in_(allowed_ids))
     if event_type:
         stmt = stmt.where(Event.event_type == event_type)
     if event_status:
@@ -422,12 +443,10 @@ def create_event(
 @app.get("/api/events/{event_id}", response_model=EventSummary)
 def get_event(
     event_id: int,
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    ev = db.get(Event, event_id)
-    if not ev:
-        raise HTTPException(status_code=404, detail="Event not found")
+    ev = require_event_access(db, current_user, event_id)
     return build_event_summary(db, ev)
 
 
@@ -448,7 +467,7 @@ def update_event(
             )
         )
     )
-    if not (current_user.is_admin or ev.owner_id == current_user.id or is_member):
+    if not (current_user.is_admin or ev.owner_id == current_user.id or ev.leader_id == current_user.id or is_member):
         raise HTTPException(status_code=403, detail="Only event members, owner, or admin can edit this track")
 
     data = payload.model_dump(exclude_unset=True)
@@ -527,7 +546,7 @@ def add_event_member(
             )
         )
     )
-    if not (current_user.is_admin or ev.owner_id == current_user.id or is_member):
+    if not (current_user.is_admin or ev.owner_id == current_user.id or ev.leader_id == current_user.id or is_member):
         raise HTTPException(status_code=403, detail="Only event members, owner, or admin can manage roster")
     user = db.get(User, payload.user_id)
     if not user:
@@ -602,9 +621,14 @@ def list_deliverables(
     owner_id: int | None = Query(default=None),
     deliv_status: str | None = Query(default=None, alias="status"),
     category: str | None = Query(default=None),
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    allowed_ids = None if current_user.is_admin else get_accessible_event_ids(db, current_user)
+    if event_id is not None:
+        require_event_access(db, current_user, event_id)
+    elif allowed_ids is not None and not allowed_ids:
+        return []
     stmt = (
         select(Deliverable)
         .options(joinedload(Deliverable.event), joinedload(Deliverable.owner))
@@ -612,6 +636,8 @@ def list_deliverables(
     )
     if event_id is not None:
         stmt = stmt.where(Deliverable.event_id == event_id)
+    elif allowed_ids is not None:
+        stmt = stmt.where(Deliverable.event_id.in_(allowed_ids))
     if owner_id is not None:
         stmt = stmt.where(Deliverable.owner_id == owner_id)
     if deliv_status:
@@ -630,12 +656,10 @@ def list_deliverables(
 def create_deliverable(
     event_id: int,
     payload: DeliverableCreate,
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    ev = db.get(Event, event_id)
-    if not ev:
-        raise HTTPException(status_code=404, detail="Event not found")
+    require_event_access(db, current_user, event_id)
     count = len(
         list(db.scalars(select(Deliverable.id).where(Deliverable.event_id == event_id)).all())
     )
@@ -675,6 +699,7 @@ def update_deliverable(
     )
     if not d:
         raise HTTPException(status_code=404, detail="Deliverable not found")
+    require_event_access(db, current_user, d.event_id)
 
     prev_status = d.status
     data = payload.model_dump(exclude_unset=True)
@@ -757,9 +782,13 @@ def list_updates(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    allowed_ids = None if current_user.is_admin else get_accessible_event_ids(db, current_user)
+    if event_id is not None:
+        require_event_access(db, current_user, event_id)
     rows = load_updates_with_relations(
         db,
         event_id=event_id,
+        allowed_event_ids=allowed_ids,
         category=category,
         status_tag=status_tag,
         search=search,
@@ -793,9 +822,7 @@ def create_update(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    ev = db.get(Event, payload.event_id)
-    if not ev:
-        raise HTTPException(status_code=404, detail="Event not found")
+    require_event_access(db, current_user, payload.event_id)
 
     u = ProgressUpdate(
         event_id=payload.event_id,
@@ -866,6 +893,7 @@ def toggle_reaction(
     u = db.get(ProgressUpdate, update_id)
     if not u:
         raise HTTPException(status_code=404, detail="Progress update not found")
+    require_event_access(db, current_user, u.event_id)
 
     emoji = payload.emoji.strip()
     existing = db.scalar(
@@ -897,6 +925,7 @@ def add_comment(
     u = db.get(ProgressUpdate, update_id)
     if not u:
         raise HTTPException(status_code=404, detail="Progress update not found")
+    require_event_access(db, current_user, u.event_id)
     c = UpdateComment(
         update_id=update_id,
         author_id=current_user.id,
@@ -925,9 +954,12 @@ def add_comment(
 def list_praises(
     event_id: int | None = Query(default=None),
     to_user_id: int | None = Query(default=None),
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    allowed_ids = None if current_user.is_admin else get_accessible_event_ids(db, current_user)
+    if event_id is not None:
+        require_event_access(db, current_user, event_id)
     stmt = (
         select(Praise)
         .options(
@@ -939,6 +971,11 @@ def list_praises(
     )
     if event_id is not None:
         stmt = stmt.where(Praise.event_id == event_id)
+    elif allowed_ids is not None:
+        personal = (Praise.event_id.is_(None)) & (
+            (Praise.from_user_id == current_user.id) | (Praise.to_user_id == current_user.id)
+        )
+        stmt = stmt.where(or_(Praise.event_id.in_(allowed_ids), personal) if allowed_ids else personal)
     if to_user_id is not None:
         stmt = stmt.where(Praise.to_user_id == to_user_id)
     rows = list(db.scalars(stmt).all())
@@ -954,10 +991,13 @@ def create_praise(
     target = db.get(User, payload.to_user_id)
     if not target:
         raise HTTPException(status_code=404, detail="Recipient not found")
-    if payload.event_id is not None and not db.get(Event, payload.event_id):
-        raise HTTPException(status_code=404, detail="Event not found")
-    if payload.update_id is not None and not db.get(ProgressUpdate, payload.update_id):
-        raise HTTPException(status_code=404, detail="Progress update not found")
+    if payload.event_id is not None:
+        require_event_access(db, current_user, payload.event_id)
+    if payload.update_id is not None:
+        upd = db.get(ProgressUpdate, payload.update_id)
+        if not upd:
+            raise HTTPException(status_code=404, detail="Progress update not found")
+        require_event_access(db, current_user, upd.event_id)
 
     p = Praise(
         event_id=payload.event_id,
@@ -994,6 +1034,9 @@ def list_reminders(
     db: Session = Depends(get_db),
 ):
     now = utcnow()
+    allowed_ids = None if current_user.is_admin else get_accessible_event_ids(db, current_user)
+    if event_id is not None:
+        require_event_access(db, current_user, event_id)
     stmt = (
         select(Reminder)
         .options(
@@ -1005,6 +1048,11 @@ def list_reminders(
     )
     if event_id is not None:
         stmt = stmt.where(Reminder.event_id == event_id)
+    elif allowed_ids is not None:
+        personal = (Reminder.event_id.is_(None)) & (
+            (Reminder.assignee_id == current_user.id) | (Reminder.created_by_id == current_user.id)
+        )
+        stmt = stmt.where(or_(Reminder.event_id.in_(allowed_ids), personal) if allowed_ids else personal)
     if only_mine:
         stmt = stmt.where(Reminder.assignee_id == current_user.id)
     elif assignee_id is not None:
@@ -1026,6 +1074,8 @@ def create_reminder(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if payload.event_id is not None:
+        require_event_access(db, current_user, payload.event_id)
     rem = Reminder(
         event_id=payload.event_id,
         deliverable_id=payload.deliverable_id,
@@ -1062,6 +1112,14 @@ def update_reminder(
     rem = db.get(Reminder, reminder_id)
     if not rem:
         raise HTTPException(status_code=404, detail="Reminder not found")
+    if rem.event_id is not None:
+        require_event_access(db, current_user, rem.event_id)
+    elif not (
+        current_user.is_admin
+        or rem.created_by_id == current_user.id
+        or rem.assignee_id == current_user.id
+    ):
+        raise HTTPException(status_code=403, detail="You do not have access to modify this reminder")
 
     if payload.title is not None:
         rem.title = payload.title.strip()
@@ -1114,6 +1172,14 @@ def delete_reminder(
     rem = db.get(Reminder, reminder_id)
     if not rem:
         raise HTTPException(status_code=404, detail="Reminder not found")
+    if rem.event_id is not None:
+        require_event_access(db, current_user, rem.event_id)
+    elif not (
+        current_user.is_admin
+        or rem.created_by_id == current_user.id
+        or rem.assignee_id == current_user.id
+    ):
+        raise HTTPException(status_code=403, detail="You do not have access to modify this reminder")
     ev = db.get(Event, rem.event_id) if rem.event_id else None
     if not (
         current_user.is_admin
@@ -1131,7 +1197,8 @@ def run_smart_reminders(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    created = generate_smart_reminders(db, creator_id=current_user.id)
+    allowed_ids = None if current_user.is_admin else get_accessible_event_ids(db, current_user)
+    created = generate_smart_reminders(db, creator_id=current_user.id, allowed_event_ids=allowed_ids)
     ids = [r.id for r in created]
     loaded = []
     if ids:

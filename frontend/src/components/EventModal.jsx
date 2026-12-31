@@ -100,17 +100,22 @@ export default function EventModal({
         paper_url: '',
         leader_id: defaultLeader ? String(defaultLeader) : '',
         add_starter_checklist: true,
-        member_ids: users.map((u) => u.id),
+        member_ids: currentUser?.id ? [currentUser.id] : [],
       })
     }
   }, [open, existingEvent, users, currentUser?.id])
 
-  // If users load after opening a new-event modal, only fill empty leader/member defaults
+  // If currentUser/users finish loading after opening a new-event modal, only fill empty defaults
   useEffect(() => {
     if (!open || isEdit || users.length === 0) return
     setForm((prev) => {
       const nextLeader = prev.leader_id || String(currentUser?.id || users[0]?.id || '')
-      const nextMembers = prev.member_ids.length > 0 ? prev.member_ids : users.map((u) => u.id)
+      const nextMembers =
+        prev.member_ids.length > 0
+          ? prev.member_ids
+          : currentUser?.id
+            ? [currentUser.id]
+            : []
       if (nextLeader === prev.leader_id && nextMembers === prev.member_ids) return prev
       return { ...prev, leader_id: nextLeader, member_ids: nextMembers }
     })
@@ -483,9 +488,12 @@ export default function EventModal({
           <>
             {users.length > 0 && (
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700 mb-0.5">
                   Participating Team Members
                 </label>
+                <p className="text-[11px] text-slate-500 mb-2">
+                  Confidentiality: only the selected teammates (and platform admins) can see this track&apos;s details, updates, deliverables, and reminders.
+                </p>
                 <div className="flex flex-wrap gap-2">
                   {users.map((u) => {
                     const isLeader = String(u.id) === String(form.leader_id)

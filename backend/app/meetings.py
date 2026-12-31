@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.auth import decrypt_secret, encrypt_secret, get_current_user, get_optional_current_user
@@ -23,7 +23,7 @@ from app.schemas import (
     MeetingsMetaOut,
     MeetingUpdate,
 )
-from app.services import user_to_brief
+from app.services import get_accessible_event_ids, require_event_access, user_to_brief
 
 router = APIRouter(prefix="/api/meetings", tags=["meetings"])
 
@@ -262,9 +262,12 @@ def meetings_meta(current_user: User = Depends(get_current_user)):
 @router.get("", response_model=list[MeetingOut])
 def list_meetings(
     event_id: int | None = Query(default=None),
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    allowed_ids = None if current_user.is_admin else get_accessible_event_ids(db, current_user)
+    if event_id is not None:
+        require_event_access(db, current_user, event_id)
     stmt = (
         select(Meeting)
         .options(
@@ -276,6 +279,12 @@ def list_meetings(
     )
     if event_id is not None:
         stmt = stmt.where(Meeting.event_id == event_id)
+    elif allowed_ids is not None:
+        my_attending = select(MeetingAttendee.meeting_id).where(MeetingAttendee.user_id == current_user.id)
+        conds = [Meeting.created_by_id == current_user.id, Meeting.id.in_(my_attending)]
+        if allowed_ids:
+            conds.append(Meeting.event_id.in_(allowed_ids))
+        stmt = stmt.where(or_(*conds))
     rows = list(db.scalars(stmt).unique().all())
     now = utcnow()
     return [meeting_to_out(m, now) for m in rows]
@@ -287,8 +296,8 @@ def create_meeting(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    if payload.event_id is not None and not db.get(Event, payload.event_id):
-        raise HTTPException(status_code=404, detail="Event not found")
+    if payload.event_id is not None:
+        require_event_access(db, current_user, payload.event_id)
 
     attendee_ids = set(payload.attendee_ids)
     attendee_ids.add(current_user.id)
@@ -431,6 +440,15 @@ def send_meeting_reminder_now(
     m = _load_meeting(db, meeting_id)
     if not m:
         raise HTTPException(status_code=404, detail="Meeting not found")
+    is_attendee = any(a.user_id == current_user.id for a in m.attendees)
+    ev = db.get(Event, m.event_id) if m.event_id else None
+    if not (
+        current_user.is_admin
+        or m.created_by_id == current_user.id
+        or is_attendee
+        or (ev and (ev.owner_id == current_user.id or ev.leader_id == current_user.id))
+    ):
+        raise HTTPException(status_code=403, detail="You do not have access to this meeting")
 
     if not settings.smtp_enabled:
         return MeetingReminderSendOut(

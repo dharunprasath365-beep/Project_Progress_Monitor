@@ -284,3 +284,129 @@ def test_url_extractor_unstop_next_data_and_venue_fallbacks():
     assert "resilient cloud-native applications" in out2["description"]
     assert out2["venue"] == "Main Auditorium, Coimbatore"
 
+
+def test_strict_team_confidentiality_and_isolation(client: TestClient):
+    admin_h, admin_id = _reg(client, "Admin Alice", "alice@team.dev")
+    bob_h, bob_id = _reg(client, "Bob Partner", "bob@team.dev")
+    charlie_h, charlie_id = _reg(client, "Charlie Outsider", "charlie@team.dev")
+
+    # Give Bob a WhatsApp number to ensure outsiders cannot see it
+    client.patch("/api/auth/me", headers=bob_h, json={"whatsapp_number": "+919876543210"})
+
+    # Alice registers a private Event A with ONLY Bob
+    ev_a = client.post(
+        "/api/events",
+        headers=admin_h,
+        json={
+            "title": "Secret Quantum Pitch",
+            "event_type": "hackathon",
+            "member_ids": [admin_id, bob_id],
+            "add_starter_checklist": True,
+        },
+    ).json()["id"]
+
+    up_a = client.post(
+        "/api/updates",
+        headers=admin_h,
+        json={"event_id": ev_a, "category": "ppt", "status_tag": "done", "content": "Confidential deck ready"},
+    ).json()["id"]
+    client.post(
+        "/api/reminders",
+        headers=admin_h,
+        json={
+            "event_id": ev_a,
+            "title": "Confidential dry run",
+            "due_at": (datetime.now(timezone.utc) + timedelta(hours=4)).isoformat(),
+        },
+    )
+    client.post(
+        "/api/praises",
+        headers=admin_h,
+        json={"event_id": ev_a, "to_user_id": bob_id, "badge": "Clutch Move", "message": "Secret win"},
+    )
+    client.post(
+        "/api/meetings",
+        headers=admin_h,
+        json={
+            "event_id": ev_a,
+            "title": "Quantum Strategy Call",
+            "scheduled_at": (datetime.now(timezone.utc) + timedelta(hours=3)).isoformat(),
+        },
+    )
+    client.post("/api/invites", headers=admin_h, json={"event_id": ev_a})
+
+    # Charlie creates his own separate Event B
+    ev_b = client.post(
+        "/api/events",
+        headers=charlie_h,
+        json={
+            "title": "Charlie Solo Paper",
+            "event_type": "paper",
+            "member_ids": [charlie_id],
+            "add_starter_checklist": False,
+        },
+    ).json()["id"]
+
+    # Charlie CANNOT see Event A anywhere
+    ch_events = client.get("/api/events", headers=charlie_h).json()
+    assert [e["id"] for e in ch_events] == [ev_b]
+    assert client.get(f"/api/events/{ev_a}", headers=charlie_h).status_code == 403
+
+    ch_ov = client.get("/api/dashboard/overview", headers=charlie_h).json()
+    assert [e["id"] for e in ch_ov["upcoming_events"]] == [ev_b]
+    assert all(u["event_id"] == ev_b for u in ch_ov["recent_updates"])
+    assert ch_ov["pending_reminders"] == []
+    assert ch_ov["praise_count"] == 0
+    assert all(row["user"]["id"] == charlie_id for row in ch_ov["leaderboard"])
+
+    ch_updates = client.get("/api/updates", headers=charlie_h).json()
+    assert all(u["event_id"] == ev_b for u in ch_updates)
+    assert client.get(f"/api/updates?event_id={ev_a}", headers=charlie_h).status_code == 403
+    assert client.post(f"/api/updates/{up_a}/reactions", headers=charlie_h, json={"emoji": "🔥"}).status_code == 403
+    assert client.post(f"/api/updates/{up_a}/comments", headers=charlie_h, json={"content": "snooping"}).status_code == 403
+
+    assert client.get("/api/deliverables", headers=charlie_h).json() == []
+    assert client.get(f"/api/deliverables?event_id={ev_a}", headers=charlie_h).status_code == 403
+    assert client.post(f"/api/events/{ev_a}/deliverables", headers=charlie_h, json={"title": "Inject"}).status_code == 403
+
+    assert client.get("/api/reminders", headers=charlie_h).json() == []
+    assert client.get(f"/api/reminders?event_id={ev_a}", headers=charlie_h).status_code == 403
+    assert client.get("/api/praises", headers=charlie_h).json() == []
+    assert client.get(f"/api/praises?event_id={ev_a}", headers=charlie_h).status_code == 403
+
+    assert "Secret Quantum Pitch" not in client.get("/api/digest", headers=charlie_h).json()["plain_text"]
+    assert client.get(f"/api/digest?event_id={ev_a}", headers=charlie_h).status_code == 403
+
+    assert client.get("/api/meetings", headers=charlie_h).json() == []
+    assert client.get(f"/api/meetings?event_id={ev_a}", headers=charlie_h).status_code == 403
+
+    assert client.get("/api/invites", headers=charlie_h).json() == []
+    assert client.get(f"/api/invites?event_id={ev_a}", headers=charlie_h).status_code == 403
+    assert client.get(f"/api/events/{ev_a}/github", headers=charlie_h).status_code == 403
+
+    # AI Assistant must NOT leak Event A details to Charlie
+    ai_res = client.post(
+        "/api/assistant/chat",
+        headers=charlie_h,
+        json={"message": "List all events and updates", "current_path": f"/events/{ev_a}"},
+    )
+    assert ai_res.status_code == 200
+    assert "Secret Quantum Pitch" not in ai_res.json()["reply"]
+    assert "Confidential deck ready" not in ai_res.json()["reply"]
+
+    # Directory masks WhatsApp phone number of non-teammate Bob from Charlie
+    dir_for_charlie = client.get("/api/users", headers=charlie_h).json()
+    bob_for_charlie = next(u for u in dir_for_charlie if u["id"] == bob_id)
+    assert bob_for_charlie["whatsapp_number"] == ""
+
+    # Bob (member of Event A) CAN see Event A + Alice's details, and CANNOT see Charlie's Event B
+    bob_events = client.get("/api/events", headers=bob_h).json()
+    assert [e["id"] for e in bob_events] == [ev_a]
+    assert client.get(f"/api/events/{ev_b}", headers=bob_h).status_code == 403
+    assert len(client.get("/api/updates", headers=bob_h).json()) == 2  # kickoff + Confidential deck ready
+
+    # Platform Admin Alice sees both events for oversight
+    admin_events = client.get("/api/events", headers=admin_h).json()
+    assert {e["id"] for e in admin_events} == {ev_a, ev_b}
+
+

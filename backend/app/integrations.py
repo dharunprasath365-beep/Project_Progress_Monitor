@@ -4,7 +4,7 @@ import secrets
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.auth import decrypt_secret, get_current_user
@@ -21,7 +21,9 @@ from app.schemas import (
 )
 from app.services import (
     fetch_github_repo_sync,
+    get_accessible_event_ids,
     invite_to_out,
+    require_event_access,
     update_to_out,
 )
 
@@ -31,10 +33,13 @@ router = APIRouter(prefix="/api", tags=["integrations"])
 @router.get("/invites", response_model=list[InviteOut])
 def list_invites(
     event_id: int | None = Query(default=None),
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     settings = get_settings()
+    allowed_ids = None if current_user.is_admin else get_accessible_event_ids(db, current_user)
+    if event_id is not None:
+        require_event_access(db, current_user, event_id)
     stmt = (
         select(TeamInvite)
         .options(
@@ -46,6 +51,11 @@ def list_invites(
     )
     if event_id is not None:
         stmt = stmt.where(TeamInvite.event_id == event_id)
+    elif allowed_ids is not None:
+        conds = [TeamInvite.created_by_id == current_user.id]
+        if allowed_ids:
+            conds.append(TeamInvite.event_id.in_(allowed_ids))
+        stmt = stmt.where(or_(*conds))
     rows = list(db.scalars(stmt).all())
     now = utcnow()
     return [invite_to_out(r, settings.primary_frontend_url, now) for r in rows]
@@ -59,8 +69,8 @@ def create_invite(
 ):
     check_rate_limit(f"invite:{current_user.id}", max_requests=15, window_seconds=60)
     settings = get_settings()
-    if payload.event_id is not None and not db.get(Event, payload.event_id):
-        raise HTTPException(status_code=404, detail="Event not found")
+    if payload.event_id is not None:
+        require_event_access(db, current_user, payload.event_id)
     code = secrets.token_urlsafe(12)
     inv = TeamInvite(
         code=code,
@@ -129,9 +139,7 @@ def sync_event_github(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    ev = db.get(Event, event_id)
-    if not ev:
-        raise HTTPException(status_code=404, detail="Event not found")
+    ev = require_event_access(db, current_user, event_id)
     gh_token = decrypt_secret(current_user.github_token_encrypted)
     return fetch_github_repo_sync(db, ev, gh_token)
 
@@ -147,9 +155,7 @@ def import_github_commit(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    ev = db.get(Event, event_id)
-    if not ev:
-        raise HTTPException(status_code=404, detail="Event not found")
+    require_event_access(db, current_user, event_id)
     short_sha = payload.sha[:7]
     author_note = f" by {payload.author_name}" if payload.author_name else ""
     u = ProgressUpdate(

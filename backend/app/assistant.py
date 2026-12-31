@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.auth import get_current_user
@@ -21,7 +21,12 @@ from app.schemas import (
     AssistantSource,
     AssistantStatusOut,
 )
-from app.services import build_event_summary, compute_leaderboard, reminder_to_out
+from app.services import (
+    build_event_summary,
+    compute_leaderboard,
+    get_accessible_event_ids,
+    reminder_to_out,
+)
 
 router = APIRouter(prefix="/api/assistant", tags=["assistant"])
 
@@ -123,52 +128,128 @@ def build_workspace_snapshot(
 ) -> dict[str, Any]:
     now = utcnow()
     focused_event_id = _extract_event_id_from_path(current_path)
+    allowed_ids = None if current_user.is_admin else get_accessible_event_ids(db, current_user)
+    if allowed_ids is not None and focused_event_id not in allowed_ids:
+        focused_event_id = None
 
-    events = list(db.scalars(select(Event).order_by(Event.submission_deadline.asc())).all())
-    event_summaries = [build_event_summary(db, ev) for ev in events]
-
-    deliverables = list(
-        db.scalars(
-            select(Deliverable)
-            .options(joinedload(Deliverable.event), joinedload(Deliverable.owner))
-            .order_by(Deliverable.due_at.asc(), Deliverable.id.asc())
-        ).all()
-    )
-    updates = list(
-        db.scalars(
-            select(ProgressUpdate)
-            .options(
-                joinedload(ProgressUpdate.event),
-                joinedload(ProgressUpdate.author),
-                joinedload(ProgressUpdate.reactions),
-                joinedload(ProgressUpdate.comments),
+    if allowed_ids is not None:
+        events = (
+            list(
+                db.scalars(
+                    select(Event)
+                    .where(Event.id.in_(allowed_ids))
+                    .order_by(Event.submission_deadline.asc())
+                ).all()
             )
-            .order_by(ProgressUpdate.created_at.desc())
-            .limit(20)
+            if allowed_ids
+            else []
         )
-        .unique()
-        .all()
-    )
-    reminders = list(
-        db.scalars(
-            select(Reminder)
-            .options(joinedload(Reminder.event), joinedload(Reminder.assignee))
-            .order_by(Reminder.due_at.asc())
-        ).all()
-    )
-    praises = list(
-        db.scalars(
-            select(Praise)
-            .options(
-                joinedload(Praise.event),
-                joinedload(Praise.from_user),
-                joinedload(Praise.to_user),
+        deliverables = (
+            list(
+                db.scalars(
+                    select(Deliverable)
+                    .options(joinedload(Deliverable.event), joinedload(Deliverable.owner))
+                    .where(Deliverable.event_id.in_(allowed_ids))
+                    .order_by(Deliverable.due_at.asc(), Deliverable.id.asc())
+                ).all()
             )
-            .order_by(Praise.created_at.desc())
-            .limit(12)
-        ).all()
-    )
-    board = compute_leaderboard(db)
+            if allowed_ids
+            else []
+        )
+        updates = (
+            list(
+                db.scalars(
+                    select(ProgressUpdate)
+                    .options(
+                        joinedload(ProgressUpdate.event),
+                        joinedload(ProgressUpdate.author),
+                        joinedload(ProgressUpdate.reactions),
+                        joinedload(ProgressUpdate.comments),
+                    )
+                    .where(ProgressUpdate.event_id.in_(allowed_ids))
+                    .order_by(ProgressUpdate.created_at.desc())
+                    .limit(20)
+                )
+                .unique()
+                .all()
+            )
+            if allowed_ids
+            else []
+        )
+        personal_rem = (Reminder.event_id.is_(None)) & (
+            (Reminder.assignee_id == current_user.id) | (Reminder.created_by_id == current_user.id)
+        )
+        rem_cond = or_(Reminder.event_id.in_(allowed_ids), personal_rem) if allowed_ids else personal_rem
+        reminders = list(
+            db.scalars(
+                select(Reminder)
+                .options(joinedload(Reminder.event), joinedload(Reminder.assignee))
+                .where(rem_cond)
+                .order_by(Reminder.due_at.asc())
+            ).all()
+        )
+        personal_praise = (Praise.event_id.is_(None)) & (
+            (Praise.from_user_id == current_user.id) | (Praise.to_user_id == current_user.id)
+        )
+        praise_cond = or_(Praise.event_id.in_(allowed_ids), personal_praise) if allowed_ids else personal_praise
+        praises = list(
+            db.scalars(
+                select(Praise)
+                .options(
+                    joinedload(Praise.event),
+                    joinedload(Praise.from_user),
+                    joinedload(Praise.to_user),
+                )
+                .where(praise_cond)
+                .order_by(Praise.created_at.desc())
+                .limit(12)
+            ).all()
+        )
+    else:
+        events = list(db.scalars(select(Event).order_by(Event.submission_deadline.asc())).all())
+        deliverables = list(
+            db.scalars(
+                select(Deliverable)
+                .options(joinedload(Deliverable.event), joinedload(Deliverable.owner))
+                .order_by(Deliverable.due_at.asc(), Deliverable.id.asc())
+            ).all()
+        )
+        updates = list(
+            db.scalars(
+                select(ProgressUpdate)
+                .options(
+                    joinedload(ProgressUpdate.event),
+                    joinedload(ProgressUpdate.author),
+                    joinedload(ProgressUpdate.reactions),
+                    joinedload(ProgressUpdate.comments),
+                )
+                .order_by(ProgressUpdate.created_at.desc())
+                .limit(20)
+            )
+            .unique()
+            .all()
+        )
+        reminders = list(
+            db.scalars(
+                select(Reminder)
+                .options(joinedload(Reminder.event), joinedload(Reminder.assignee))
+                .order_by(Reminder.due_at.asc())
+            ).all()
+        )
+        praises = list(
+            db.scalars(
+                select(Praise)
+                .options(
+                    joinedload(Praise.event),
+                    joinedload(Praise.from_user),
+                    joinedload(Praise.to_user),
+                )
+                .order_by(Praise.created_at.desc())
+                .limit(12)
+            ).all()
+        )
+    event_summaries = [build_event_summary(db, ev) for ev in events]
+    board = compute_leaderboard(db, current_user)
 
     reminder_outs = [reminder_to_out(r, now) for r in reminders]
     open_reminders = [r for r in reminder_outs if r.status != "done"]

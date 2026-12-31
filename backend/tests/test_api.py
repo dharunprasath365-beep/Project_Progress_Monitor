@@ -100,7 +100,7 @@ def test_health_starts_clean_and_no_demo_route(client: TestClient):
 
 def test_event_update_reaction_praise_comment_flow(client: TestClient):
     alice_h, alice_id = _register_user(client, "Alice Tan", "alice@team.dev", role_title="Lead")
-    bob_h, _bob_id = _register_user(client, "Bob Das", "bob@team.dev", role_title="Backend")
+    bob_h, bob_id = _register_user(client, "Bob Das", "bob@team.dev", role_title="Backend")
 
     ev_res = client.post(
         "/api/events",
@@ -109,6 +109,7 @@ def test_event_update_reaction_praise_comment_flow(client: TestClient):
             "title": "AI Health Sprint",
             "event_type": "hackathon",
             "organizer": "BioHack",
+            "member_ids": [alice_id, bob_id],
             "submission_deadline": (datetime.now(timezone.utc) + timedelta(days=3)).isoformat(),
             "add_starter_checklist": True,
         },
