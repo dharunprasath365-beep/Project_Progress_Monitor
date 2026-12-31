@@ -215,4 +215,56 @@ export const api = {
     apiRequest(`/api/meetings/${id}`, { method: 'DELETE' }),
   sendMeetingReminder: (id) =>
     apiRequest(`/api/meetings/${id}/send-reminder`, { method: 'POST' }),
+
+  // Team Leadership System
+  teams: () => apiRequest('/api/teams'),
+  team: (id) => apiRequest(`/api/teams/${id}`),
+  createTeam: (payload) => apiRequest('/api/teams', { method: 'POST', body: payload }),
+  updateTeam: (id, payload) => apiRequest(`/api/teams/${id}`, { method: 'PATCH', body: payload }),
+  deleteTeam: (id) => apiRequest(`/api/teams/${id}`, { method: 'DELETE' }),
+  addTeamMember: (teamId, userId) =>
+    apiRequest(`/api/teams/${teamId}/members`, { method: 'POST', body: { user_id: userId } }),
+  removeTeamMember: (teamId, userId) =>
+    apiRequest(`/api/teams/${teamId}/members/${userId}`, { method: 'DELETE' }),
+  transferLeadership: (teamId, payload) =>
+    apiRequest(`/api/teams/${teamId}/transfer-leadership`, { method: 'POST', body: payload }),
+  leadershipHistory: (teamId) => apiRequest(`/api/teams/${teamId}/leadership-history`),
+  leaderDashboard: (teamId) => apiRequest(`/api/teams/${teamId}/leader-dashboard`),
+
+  teamTasks: (teamId, params = {}) => {
+    const qs = new URLSearchParams()
+    if (params.status) qs.set('status', params.status)
+    if (params.priority) qs.set('priority', params.priority)
+    if (params.assignee_id) qs.set('assignee_id', String(params.assignee_id))
+    const str = qs.toString()
+    return apiRequest(`/api/teams/${teamId}/tasks${str ? `?${str}` : ''}`)
+  },
+  createTeamTask: (teamId, payload) =>
+    apiRequest(`/api/teams/${teamId}/tasks`, { method: 'POST', body: payload }),
+  updateTeamTask: (taskId, payload) =>
+    apiRequest(`/api/team-tasks/${taskId}`, { method: 'PATCH', body: payload }),
+  updateTaskProgress: (taskId, payload) =>
+    apiRequest(`/api/team-tasks/${taskId}/progress`, { method: 'PATCH', body: payload }),
+  deleteTeamTask: (taskId) =>
+    apiRequest(`/api/team-tasks/${taskId}`, { method: 'DELETE' }),
+
+  teamBlockers: (teamId, status) =>
+    apiRequest(status ? `/api/teams/${teamId}/blockers?status=${status}` : `/api/teams/${teamId}/blockers`),
+  reportBlocker: (teamId, payload) =>
+    apiRequest(`/api/teams/${teamId}/blockers`, { method: 'POST', body: payload }),
+  updateBlocker: (blockerId, payload) =>
+    apiRequest(`/api/blockers/${blockerId}`, { method: 'PATCH', body: payload }),
+  commentBlocker: (blockerId, content) =>
+    apiRequest(`/api/blockers/${blockerId}/comments`, { method: 'POST', body: { content } }),
+
+  teamAnnouncements: (teamId) => apiRequest(`/api/teams/${teamId}/announcements`),
+  publishAnnouncement: (teamId, payload) =>
+    apiRequest(`/api/teams/${teamId}/announcements`, { method: 'POST', body: payload }),
+  markAnnouncementRead: (announcementId) =>
+    apiRequest(`/api/announcements/${announcementId}/read`, { method: 'POST' }),
+  deleteAnnouncement: (announcementId) =>
+    apiRequest(`/api/announcements/${announcementId}`, { method: 'DELETE' }),
+
+  leadershipAnalytics: (teamId) => apiRequest(`/api/teams/${teamId}/analytics`),
+  adminPlatformAnalytics: () => apiRequest('/api/leadership/admin/analytics'),
 }

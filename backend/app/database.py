@@ -107,6 +107,14 @@ def ensure_schema_migrations() -> None:
                     text("UPDATE users SET is_admin = :t WHERE id = :uid"),
                     {"t": True, "uid": first_id},
                 )
+        # DB-level partial unique index guaranteeing AT MOST ONE active TEAM_LEADER per team
+        if inspector.has_table("team_members"):
+            conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_team_one_active_leader "
+                    "ON team_members (team_id) WHERE role = 'TEAM_LEADER'"
+                )
+            )
 
 
 def init_schema() -> None:

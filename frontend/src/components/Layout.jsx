@@ -8,6 +8,7 @@ import {
   LogOut,
   Menu,
   Share2,
+  ShieldCheck,
   Trophy,
   UserCircle2,
   Users,
@@ -29,6 +30,7 @@ const NAV_ITEMS = [
   { to: '/reminders', label: 'Reminders', icon: Bell, showBadge: true },
   { to: '/meetings', label: 'Meetings', icon: Video },
   { to: '/praise', label: 'Praise & Board', icon: Award },
+  { to: '/leadership', label: 'Leadership', icon: ShieldCheck },
   { to: '/team', label: 'Team & Connect', icon: Users },
   { to: '/profile', label: 'My Profile', icon: UserCircle2 },
 ]

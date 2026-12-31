@@ -525,3 +525,278 @@ class MeetingDispatchResultOut(BaseModel):
     triggered_count: int
     emails_sent: int
     smtp_enabled: bool
+
+
+# ---------------------------------------------------------------------------
+# Team Leadership System Schemas
+# ---------------------------------------------------------------------------
+TeamRole = Literal["TEAM_LEADER", "TEAM_MEMBER"]
+TaskPriority = Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+TaskStatus = Literal["TODO", "IN_PROGRESS", "BLOCKED", "UNDER_REVIEW", "COMPLETED"]
+BlockerSeverity = Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+BlockerStatus = Literal["OPEN", "IN_REVIEW", "RESOLVED"]
+
+
+class TeamCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    description: str = Field(default="", max_length=1000)
+    member_ids: list[int] = Field(default_factory=list)
+
+
+class TeamUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    description: str | None = Field(default=None, max_length=1000)
+
+
+class TeamMemberAdd(BaseModel):
+    user_id: int
+
+
+class TeamMemberOut(BaseModel):
+    id: int
+    user: UserBrief
+    role: TeamRole
+    joined_at: datetime
+
+
+class LeadershipTransferRequest(BaseModel):
+    new_leader_id: int
+    reason: str = Field(default="", max_length=600)
+
+
+class LeadershipTransferLogOut(BaseModel):
+    id: int
+    team_id: int
+    from_user: UserBrief | None = None
+    to_user: UserBrief | None = None
+    transferred_by: UserBrief | None = None
+    reason: str
+    is_admin_override: bool
+    created_at: datetime
+
+
+class TeamOut(BaseModel):
+    id: int
+    name: str
+    description: str
+    leader: UserBrief | None = None
+    created_by: UserBrief | None = None
+    my_role: str | None = None
+    is_leader: bool = False
+    is_member: bool = False
+    member_count: int = 0
+    open_tasks_count: int = 0
+    open_blockers_count: int = 0
+    unread_announcements_count: int = 0
+    progress_pct: int = 0
+    members: list[TeamMemberOut] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime
+
+
+class TeamTaskCreate(BaseModel):
+    title: str = Field(min_length=2, max_length=180)
+    description: str = Field(default="", max_length=2000)
+    event_id: int | None = None
+    assignee_id: int | None = None
+    priority: TaskPriority = "MEDIUM"
+    complexity: int = Field(default=3, ge=1, le=5)
+    due_at: datetime | None = None
+
+
+class TeamTaskLeaderUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=2, max_length=180)
+    description: str | None = Field(default=None, max_length=2000)
+    event_id: int | None = None
+    assignee_id: int | None = None
+    priority: TaskPriority | None = None
+    status: TaskStatus | None = None
+    complexity: int | None = Field(default=None, ge=1, le=5)
+    due_at: datetime | None = None
+    completion_notes: str | None = Field(default=None, max_length=1500)
+    review_notes: str | None = Field(default=None, max_length=1500)
+
+
+class TeamTaskMemberProgress(BaseModel):
+    status: TaskStatus
+    completion_notes: str = Field(default="", max_length=1500)
+
+
+class TeamTaskOut(BaseModel):
+    id: int
+    team_id: int
+    event_id: int | None = None
+    event_title: str | None = None
+    title: str
+    description: str
+    assignee: UserBrief | None = None
+    created_by: UserBrief | None = None
+    priority: str
+    status: str
+    complexity: int
+    due_at: datetime | None = None
+    is_overdue: bool = False
+    completion_notes: str
+    review_notes: str
+    open_blockers_count: int = 0
+    completed_at: datetime | None = None
+    reviewed_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class BlockerCreate(BaseModel):
+    task_id: int | None = None
+    title: str = Field(min_length=2, max_length=180)
+    description: str = Field(default="", max_length=2000)
+    severity: BlockerSeverity = "MEDIUM"
+
+
+class BlockerUpdate(BaseModel):
+    status: BlockerStatus | None = None
+    severity: BlockerSeverity | None = None
+    resolution_notes: str | None = Field(default=None, max_length=1500)
+
+
+class BlockerCommentCreate(BaseModel):
+    content: str = Field(min_length=1, max_length=1000)
+
+
+class BlockerCommentOut(BaseModel):
+    id: int
+    blocker_id: int
+    author: UserBrief
+    content: str
+    created_at: datetime
+
+
+class BlockerOut(BaseModel):
+    id: int
+    team_id: int
+    task_id: int | None = None
+    task_title: str | None = None
+    reported_by: UserBrief
+    resolved_by: UserBrief | None = None
+    title: str
+    description: str
+    severity: str
+    status: str
+    resolution_notes: str
+    reported_at: datetime
+    resolved_at: datetime | None = None
+    comments: list[BlockerCommentOut] = Field(default_factory=list)
+
+
+class AnnouncementCreate(BaseModel):
+    title: str = Field(min_length=2, max_length=180)
+    content: str = Field(min_length=2, max_length=3000)
+    is_urgent: bool = False
+    pinned: bool = False
+
+
+class AnnouncementOut(BaseModel):
+    id: int
+    team_id: int
+    author: UserBrief | None = None
+    title: str
+    content: str
+    is_urgent: bool
+    pinned: bool
+    is_read: bool = False
+    read_count: int = 0
+    created_at: datetime
+
+
+class MemberPerformanceRow(BaseModel):
+    user: UserBrief
+    role: str
+    assigned_tasks: int
+    completed_tasks: int
+    pending_tasks: int
+    overdue_tasks: int
+    under_review_tasks: int
+    complexity_completed: int
+    current_workload: float
+    reported_blockers: int
+    open_blockers: int
+    collaboration_signals: int
+
+
+class StatusCount(BaseModel):
+    status: str
+    count: int
+
+
+class LeaderDashboardOut(BaseModel):
+    team: TeamOut
+    total_members: int
+    total_tasks: int
+    completed_tasks: int
+    pending_tasks: int
+    overdue_tasks: int
+    under_review_tasks: int
+    progress_pct: int
+    members_with_blockers: list[UserBrief] = Field(default_factory=list)
+    status_breakdown: list[StatusCount] = Field(default_factory=list)
+    priority_breakdown: list[StatusCount] = Field(default_factory=list)
+    member_performance: list[MemberPerformanceRow] = Field(default_factory=list)
+    open_blockers: list[BlockerOut] = Field(default_factory=list)
+
+
+class LeadershipScoreComponent(BaseModel):
+    name: str
+    weight_pct: int
+    score: float
+    weighted_points: float
+    explanation: str
+
+
+class WeeklySummaryOut(BaseModel):
+    period_label: str
+    tasks_completed_7d: int
+    tasks_created_7d: int
+    blockers_opened_7d: int
+    blockers_resolved_7d: int
+    announcements_7d: int
+    updates_7d: int
+    overdue_risks: int
+    summary_text: str
+
+
+class LeadershipAnalyticsOut(BaseModel):
+    team_id: int
+    team_name: str
+    task_distribution_balance: float
+    completion_rate: float
+    deadline_adherence: float
+    avg_blocker_resolution_hours: float | None = None
+    member_participation_pct: float
+    leadership_score: float
+    score_components: list[LeadershipScoreComponent] = Field(default_factory=list)
+    disclaimer: str
+    weekly_summary: WeeklySummaryOut
+    workload_series: list[dict] = Field(default_factory=list)
+
+
+class AdminTeamOverviewRow(BaseModel):
+    team_id: int
+    name: str
+    leader: UserBrief | None = None
+    member_count: int
+    total_tasks: int
+    completed_tasks: int
+    progress_pct: int
+    open_blockers: int
+    transfer_count: int
+    created_at: datetime
+
+
+class AdminPlatformAnalyticsOut(BaseModel):
+    total_teams: int
+    total_users: int
+    total_tasks: int
+    completed_tasks: int
+    avg_progress_pct: int
+    total_open_blockers: int
+    total_leadership_transfers: int
+    teams: list[AdminTeamOverviewRow] = Field(default_factory=list)

@@ -72,6 +72,7 @@ from app.oauth import router as oauth_router
 from app.integrations import router as integrations_router
 from app.assistant import router as assistant_router
 from app.meetings import dispatch_due_meeting_reminders, router as meetings_router
+from app.leadership import router as leadership_router
 
 AVATAR_PALETTE = [
     "#4F46E5",
@@ -129,6 +130,7 @@ app.include_router(oauth_router)
 app.include_router(integrations_router)
 app.include_router(assistant_router)
 app.include_router(meetings_router)
+app.include_router(leadership_router)
 
 
 @app.middleware("http")
