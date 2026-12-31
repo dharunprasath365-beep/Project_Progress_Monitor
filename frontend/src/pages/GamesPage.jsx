@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Blocks,
   Brain,
   Flame,
   Gamepad2,
   Grid2x2,
+  Maximize2,
+  Minimize2,
   Shuffle,
   Trophy,
   Zap,
@@ -123,6 +125,55 @@ export default function GamesPage() {
   const [activeKey, setActiveKey] = useState('snake')
   const [data, setData] = useState({ leaderboards: [], recent_plays: [] })
   const [loading, setLoading] = useState(true)
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const arenaRef = useRef(null)
+
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement) {
+        setIsFullscreen((prev) => (prev ? false : prev))
+      } else {
+        setIsFullscreen(true)
+      }
+    }
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !document.fullscreenElement) {
+        setIsFullscreen(false)
+      }
+    }
+    document.addEventListener('fullscreenchange', onFsChange)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [])
+
+  const toggleFullscreen = async () => {
+    const el = arenaRef.current
+    if (!el) return
+    if (isFullscreen) {
+      if (document.fullscreenElement) {
+        try {
+          await document.exitFullscreen()
+        } catch {
+          // Ignore exit error
+        }
+      }
+      setIsFullscreen(false)
+      return
+    }
+    if (typeof el.requestFullscreen === 'function') {
+      try {
+        await el.requestFullscreen()
+        setIsFullscreen(true)
+        return
+      } catch {
+        // Fall through to viewport fullscreen fallback (e.g. mobile Safari)
+      }
+    }
+    setIsFullscreen(true)
+  }
 
   const loadLeaderboard = useCallback(async () => {
     try {
@@ -233,24 +284,51 @@ export default function GamesPage() {
 
       {/* Main Arena + Team Board */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        <div className="xl:col-span-7 card-surface rounded-2xl p-5 sm:p-6 space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <div>
-              <h2 className="font-display text-lg font-bold text-slate-900">{activeMeta.label}</h2>
-              <p className="text-xs text-slate-500">
-                {activeMeta.lowerIsBetter ? 'Lower milliseconds wins' : 'Higher score wins'} · scores visible only to your teammates
-              </p>
+        <div
+          ref={arenaRef}
+          className={
+            isFullscreen
+              ? 'fixed inset-0 z-50 bg-white overflow-y-auto p-6 sm:p-10 flex flex-col justify-center'
+              : 'xl:col-span-7 card-surface rounded-2xl p-5 sm:p-6 space-y-4'
+          }
+        >
+          <div className={isFullscreen ? 'w-full max-w-3xl mx-auto space-y-6' : 'space-y-4'}>
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900">
+                  {activeMeta.label}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  {activeMeta.lowerIsBetter ? 'Lower milliseconds wins' : 'Higher score wins'} · scores visible only to your teammates
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:border-indigo-300 hover:text-indigo-700 transition cursor-pointer shrink-0"
+                title={isFullscreen ? 'Exit full screen (Esc)' : 'Play in full screen'}
+              >
+                {isFullscreen ? (
+                  <>
+                    <Minimize2 className="h-3.5 w-3.5" /> Exit Full Screen
+                  </>
+                ) : (
+                  <>
+                    <Maximize2 className="h-3.5 w-3.5" /> Full Screen
+                  </>
+                )}
+              </button>
             </div>
-          </div>
 
-          {activeKey === 'snake' && <SnakeDashGame onFinish={handleFinish} />}
-          {activeKey === 'g2048' && <Game2048 onFinish={handleFinish} />}
-          {activeKey === 'flappy' && <FlappyPulseGame onFinish={handleFinish} />}
-          {activeKey === 'breakout' && <BrickBreakerGame onFinish={handleFinish} />}
-          {activeKey === 'reaction' && <ReactionRushGame onFinish={handleFinish} />}
-          {activeKey === 'memory' && <MemoryMatchGame onFinish={handleFinish} />}
-          {activeKey === 'trivia' && <TechTriviaGame onFinish={handleFinish} />}
-          {activeKey === 'scramble' && <WordScrambleGame onFinish={handleFinish} />}
+            {activeKey === 'snake' && <SnakeDashGame onFinish={handleFinish} />}
+            {activeKey === 'g2048' && <Game2048 onFinish={handleFinish} />}
+            {activeKey === 'flappy' && <FlappyPulseGame onFinish={handleFinish} />}
+            {activeKey === 'breakout' && <BrickBreakerGame onFinish={handleFinish} />}
+            {activeKey === 'reaction' && <ReactionRushGame onFinish={handleFinish} />}
+            {activeKey === 'memory' && <MemoryMatchGame onFinish={handleFinish} />}
+            {activeKey === 'trivia' && <TechTriviaGame onFinish={handleFinish} />}
+            {activeKey === 'scramble' && <WordScrambleGame onFinish={handleFinish} />}
+          </div>
         </div>
 
         <div className="xl:col-span-5 space-y-5">
