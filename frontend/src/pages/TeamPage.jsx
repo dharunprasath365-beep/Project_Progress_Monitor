@@ -404,7 +404,14 @@ export default function TeamPage() {
               <div className="flex items-start gap-3">
                 <Avatar user={u} size="lg" />
                 <div className="min-w-0">
-                  <div className="text-sm font-bold text-slate-900 truncate">{u.name}</div>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-sm font-bold text-slate-900 truncate">{u.name}</span>
+                    {u.is_admin && (
+                      <span className="rounded-md bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 shrink-0">
+                        Admin
+                      </span>
+                    )}
+                  </div>
                   <div className="text-xs text-slate-500 truncate">{u.role_title}</div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                     {u.google_connected && (
@@ -478,13 +485,15 @@ export default function TeamPage() {
                 >
                   <BellRing className="h-3 w-3" /> Nudge
                 </button>
-                <button
-                  onClick={() => handleDeleteUser(u)}
-                  title={u.id === user?.id ? 'Delete your account' : `Delete ${u.name} from database`}
-                  className="ml-auto inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1.5 text-slate-400 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                {(user?.is_admin || u.id === user?.id) && (
+                  <button
+                    onClick={() => handleDeleteUser(u)}
+                    title={u.id === user?.id ? 'Delete your account' : `Delete ${u.name} from database`}
+                    className="ml-auto inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1.5 text-slate-400 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             </div>
           ))}

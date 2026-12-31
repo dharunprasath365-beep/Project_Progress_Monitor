@@ -34,6 +34,8 @@ class User(Base):
     google_token_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     google_refresh_token_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     whatsapp_number: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    token_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     bio: Mapped[str] = mapped_column(String(240), default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 

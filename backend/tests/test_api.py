@@ -35,7 +35,9 @@ def client():
     )
 
     import app.main as main_mod
+    from app.security import reset_rate_limits
 
+    reset_rate_limits()
     database_mod.init_schema()
 
     with TestClient(main_mod.app) as c:
@@ -473,10 +475,108 @@ def test_meetings_schedule_email_builder_and_dispatch(client: TestClient):
     assert send_res.status_code == 200
     assert send_res.json()["smtp_enabled"] is False
 
-    disp_res = client.post("/api/meetings/dispatch-reminders")
+    disp_res = client.post("/api/meetings/dispatch-reminders", headers=host_h)
     assert disp_res.status_code == 200
     assert disp_res.json()["triggered_count"] == 1
+
+    # Unauthenticated cron dispatch must be blocked
+    assert client.post("/api/meetings/dispatch-reminders").status_code == 401
 
     # Complete & delete
     assert client.patch(f"/api/meetings/{mid}", headers=host_h, json={"status": "completed"}).status_code == 200
     assert client.delete(f"/api/meetings/{mid}", headers=host_h).status_code == 204
+
+
+def test_security_hardening_authz_urls_revocation_headers_and_ratelimit(client: TestClient):
+    # First registered user is admin; second is standard member
+    admin_h, _admin_id = _register_user(client, "Owner Admin", "owner@team.dev")
+    member_h, member_id = _register_user(client, "Regular Member", "member@team.dev")
+    other_h, other_id = _register_user(client, "Other Member", "other@team.dev")
+
+    assert client.get("/api/auth/me", headers=admin_h).json()["is_admin"] is True
+    assert client.get("/api/auth/me", headers=member_h).json()["is_admin"] is False
+
+    # Security headers present
+    h_res = client.get("/api/health")
+    assert h_res.headers.get("x-content-type-options") == "nosniff"
+    assert h_res.headers.get("x-frame-options") == "DENY"
+
+    # Authorization: non-admin cannot delete another user
+    assert client.delete(f"/api/users/{other_id}", headers=member_h).status_code == 403
+
+    # Authorization: non-owner/non-admin cannot delete event, update, invite, or meeting
+    ev_id = client.post(
+        "/api/events",
+        headers=admin_h,
+        json={"title": "Secured Track", "event_type": "hackathon"},
+    ).json()["id"]
+    assert client.delete(f"/api/events/{ev_id}", headers=member_h).status_code == 403
+
+    up_id = client.post(
+        "/api/updates",
+        headers=admin_h,
+        json={"event_id": ev_id, "category": "ppt", "status_tag": "done", "content": "Locked slide deck"},
+    ).json()["id"]
+    assert client.patch(f"/api/updates/{up_id}", headers=member_h, json={"content": "tampered"}).status_code == 403
+    assert client.delete(f"/api/updates/{up_id}", headers=member_h).status_code == 403
+
+    inv_id = client.post("/api/invites", headers=admin_h, json={"event_id": ev_id}).json()["id"]
+    assert client.delete(f"/api/invites/{inv_id}", headers=member_h).status_code == 403
+
+    meet_id = client.post(
+        "/api/meetings",
+        headers=admin_h,
+        json={
+            "event_id": ev_id,
+            "title": "Private Sync",
+            "scheduled_at": (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat(),
+        },
+    ).json()["id"]
+    assert client.delete(f"/api/meetings/{meet_id}", headers=member_h).status_code == 403
+
+    # Reject javascript: / data: URLs everywhere
+    assert (
+        client.post(
+            "/api/events",
+            headers=admin_h,
+            json={"title": "Bad Repo", "repo_url": "javascript:alert(1)"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/updates",
+            headers=admin_h,
+            json={"event_id": ev_id, "content": "Bad link", "link_url": "javascript:alert(1)"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/meetings",
+            headers=admin_h,
+            json={
+                "title": "Bad Meet",
+                "scheduled_at": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(),
+                "meet_url": "data:text/html,<script>alert(1)</script>",
+            },
+        ).status_code
+        == 400
+    )
+
+    # Token revocation via logout-all
+    assert client.post("/api/auth/logout-all", headers=other_h).status_code == 204
+    assert client.get("/api/auth/me", headers=other_h).status_code == 401
+
+    # Admin CAN delete non-admin user
+    assert client.delete(f"/api/users/{member_id}", headers=admin_h).status_code == 204
+
+    # Rate limit on login endpoint (12 allowed per 60s, 13th returns 429)
+    from app.security import reset_rate_limits
+
+    reset_rate_limits()
+    statuses = [
+        client.post("/api/auth/login", json={"email": "nobody@team.dev", "password": "wrong"}).status_code
+        for _ in range(13)
+    ]
+    assert statuses[-1] == 429

@@ -71,6 +71,8 @@ export const api = {
   me: () => apiRequest('/api/auth/me'),
   updateMe: (payload) =>
     apiRequest('/api/auth/me', { method: 'PATCH', body: payload }),
+  logoutAll: () =>
+    apiRequest('/api/auth/logout-all', { method: 'POST' }),
   users: () => apiRequest('/api/users'),
   deleteUser: (userId) =>
     apiRequest(`/api/users/${userId}`, { method: 'DELETE' }),

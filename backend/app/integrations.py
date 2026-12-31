@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app.auth import decrypt_secret, get_current_user
 from app.config import get_settings
 from app.database import ensure_utc, get_db, utcnow
+from app.security import check_rate_limit, sanitize_http_url
 from app.models import Event, Praise, ProgressUpdate, Reaction, TeamInvite, UpdateComment, User
 from app.schemas import (
     GitHubImportCommitRequest,
@@ -56,6 +57,7 @@ def create_invite(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    check_rate_limit(f"invite:{current_user.id}", max_requests=15, window_seconds=60)
     settings = get_settings()
     if payload.event_id is not None and not db.get(Event, payload.event_id):
         raise HTTPException(status_code=404, detail="Event not found")
@@ -85,12 +87,14 @@ def create_invite(
 @router.delete("/invites/{invite_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_invite(
     invite_id: int,
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     inv = db.get(TeamInvite, invite_id)
     if not inv:
         raise HTTPException(status_code=404, detail="Invite not found")
+    if not (current_user.is_admin or inv.created_by_id == current_user.id):
+        raise HTTPException(status_code=403, detail="Only the invite creator or an admin can revoke this invite")
     db.delete(inv)
     db.commit()
 
@@ -154,7 +158,7 @@ def import_github_commit(
         category="codebase",
         status_tag="done",
         content=f"GitHub commit `{short_sha}`{author_note}: {payload.message.strip()}",
-        link_url=payload.html_url.strip(),
+        link_url=sanitize_http_url(payload.html_url, "Commit URL"),
     )
     db.add(u)
     db.commit()

@@ -67,6 +67,8 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
     github_client_id: str = ""
     github_client_secret: str = ""
+    # Least-privilege default (public repos). Set "read:user user:email repo" only if private repo sync is needed.
+    github_oauth_scope: str = "read:user user:email"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
     openai_api_key: str = ""

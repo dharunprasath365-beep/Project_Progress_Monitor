@@ -40,6 +40,7 @@ class UserBrief(BaseModel):
     github_connected: bool = False
     github_username: str = ""
     whatsapp_number: str = ""
+    is_admin: bool = False
     bio: str = ""
     created_at: datetime | None = None
 

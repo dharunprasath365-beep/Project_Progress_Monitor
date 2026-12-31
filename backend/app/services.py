@@ -87,6 +87,7 @@ def user_to_brief(user: User | None) -> UserBrief | None:
         github_connected=bool(user.github_id),
         github_username=user.github_username or "",
         whatsapp_number=user.whatsapp_number or "",
+        is_admin=bool(user.is_admin),
         bio=user.bio,
         created_at=ensure_utc(user.created_at),
     )

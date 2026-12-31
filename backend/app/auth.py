@@ -95,15 +95,32 @@ def verify_oauth_state(state_token: str, expected_provider: str) -> dict:
     return payload
 
 
-def create_access_token(user_id: int) -> str:
+def create_access_token(user_id: int, token_version: int = 0) -> str:
     settings = get_settings()
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user_id),
+        "tv": int(token_version),
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(minutes=settings.access_token_expire_minutes)).timestamp()),
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm=ALGORITHM)
+
+
+def decode_user_from_token(raw_token: str, db: Session) -> User | None:
+    settings = get_settings()
+    try:
+        payload = jwt.decode(raw_token, settings.jwt_secret, algorithms=[ALGORITHM])
+        user_id = int(payload["sub"])
+        token_version = int(payload.get("tv", 0))
+    except (jwt.PyJWTError, KeyError, ValueError, TypeError):
+        return None
+    user = db.get(User, user_id)
+    if user is None:
+        return None
+    if int(user.token_version or 0) != token_version:
+        return None
+    return user
 
 
 def get_current_user(
@@ -115,19 +132,19 @@ def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required",
         )
-    settings = get_settings()
-    try:
-        payload = jwt.decode(credentials.credentials, settings.jwt_secret, algorithms=[ALGORITHM])
-        user_id = int(payload["sub"])
-    except (jwt.PyJWTError, KeyError, ValueError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired token",
-        )
-    user = db.get(User, user_id)
+    user = decode_user_from_token(credentials.credentials, db)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Account not found",
+            detail="Invalid, expired, or revoked token",
         )
     return user
+
+
+def get_optional_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> User | None:
+    if credentials is None or not credentials.credentials:
+        return None
+    return decode_user_from_token(credentials.credentials, db)

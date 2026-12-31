@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.auth import get_current_user
 from app.config import get_settings
 from app.database import ensure_utc, get_db, utcnow
+from app.security import check_rate_limit
 from app.models import Deliverable, Event, Praise, ProgressUpdate, Reminder, User
 from app.schemas import (
     AssistantChatRequest,
@@ -649,6 +650,7 @@ def assistant_chat(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    check_rate_limit(f"assistant:{current_user.id}", max_requests=20, window_seconds=60)
     snap = build_workspace_snapshot(db, current_user, payload.current_path)
     history = [{"role": m.role, "content": m.content} for m in payload.history]
     sources = _infer_sources(payload.message, snap)

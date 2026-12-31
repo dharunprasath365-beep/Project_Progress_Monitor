@@ -79,6 +79,8 @@ def ensure_schema_migrations() -> None:
         ("google_token_encrypted", "TEXT"),
         ("google_refresh_token_encrypted", "TEXT"),
         ("whatsapp_number", "VARCHAR(32) NOT NULL DEFAULT ''"),
+        ("is_admin", "BOOLEAN NOT NULL DEFAULT FALSE"),
+        ("token_version", "INTEGER NOT NULL DEFAULT 0"),
     ]
     with engine.begin() as conn:
         for col_name, col_type in column_defs:
@@ -92,6 +94,19 @@ def ensure_schema_migrations() -> None:
             conn.execute(
                 text(f"CREATE UNIQUE INDEX IF NOT EXISTS {idx_name} ON users ({col_name})")
             )
+        # Ensure at least one existing member is promoted to workspace admin
+        admin_count = conn.execute(
+            text("SELECT COUNT(*) FROM users WHERE is_admin = :t"), {"t": True}
+        ).scalar() or 0
+        if admin_count == 0:
+            first_id = conn.execute(
+                text("SELECT id FROM users ORDER BY id ASC LIMIT 1")
+            ).scalar()
+            if first_id is not None:
+                conn.execute(
+                    text("UPDATE users SET is_admin = :t WHERE id = :uid"),
+                    {"t": True, "uid": first_id},
+                )
 
 
 def init_schema() -> None:

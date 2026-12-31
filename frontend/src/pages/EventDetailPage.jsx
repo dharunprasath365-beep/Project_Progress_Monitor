@@ -31,6 +31,7 @@ import {
   formatRelativeTime,
 } from '../lib/constants'
 import { useToast } from '../components/Toast'
+import { useAuth } from '../lib/auth'
 import Avatar from '../components/Avatar'
 import { GitHubIcon } from '../components/OAuthButtons'
 import WhatsAppIcon from '../components/WhatsAppIcon'
@@ -52,6 +53,7 @@ const TABS = [
 export default function EventDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const { user: currentUser } = useAuth()
   const toast = useToast()
   const [event, setEvent] = useState(null)
   const [updates, setUpdates] = useState([])
@@ -278,13 +280,15 @@ export default function EventDetailPage() {
             >
               <Edit3 className="h-3.5 w-3.5" /> Edit
             </button>
-            <button
-              onClick={handleDeleteEvent}
-              className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-2 text-slate-400 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-              title="Delete event"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
+            {(currentUser?.is_admin || event.owner_id === currentUser?.id) && (
+              <button
+                onClick={handleDeleteEvent}
+                className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-2 text-slate-400 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                title="Delete event"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -681,22 +685,24 @@ export default function EventDetailPage() {
                   >
                     <BellRing className="h-3.5 w-3.5" /> Nudge
                   </button>
-                  <button
-                    onClick={async () => {
-                      if (!window.confirm(`Remove ${m.user.name} from "${event.title}"? (Their account stays intact.)`)) return
-                      try {
-                        await api.removeMember(event.id, m.user.id)
-                        toast.info(`Removed ${m.user.name} from track`)
-                        loadAll()
-                      } catch (err) {
-                        toast.error(err.message)
-                      }
-                    }}
-                    title={`Remove ${m.user.name} from this track`}
-                    className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-400 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
-                  >
-                    <UserMinus className="h-3.5 w-3.5" />
-                  </button>
+                  {(currentUser?.is_admin || event.owner_id === currentUser?.id || m.user.id === currentUser?.id) && (
+                    <button
+                      onClick={async () => {
+                        if (!window.confirm(`Remove ${m.user.name} from "${event.title}"? (Their account stays intact.)`)) return
+                        try {
+                          await api.removeMember(event.id, m.user.id)
+                          toast.info(`Removed ${m.user.name} from track`)
+                          loadAll()
+                        } catch (err) {
+                          toast.error(err.message)
+                        }
+                      }}
+                      title={`Remove ${m.user.name} from this track`}
+                      className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-400 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
+                    >
+                      <UserMinus className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

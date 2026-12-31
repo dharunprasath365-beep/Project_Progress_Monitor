@@ -16,6 +16,7 @@ import {
   QUICK_REACTIONS,
   STATUS_TAGS,
   formatRelativeTime,
+  safeHref,
 } from '../lib/constants'
 import { useAuth } from '../lib/auth'
 import { useToast } from './Toast'
@@ -161,9 +162,9 @@ export default function UpdateCard({
         {update.content}
       </p>
 
-      {update.link_url && (
+      {safeHref(update.link_url) && (
         <a
-          href={update.link_url}
+          href={safeHref(update.link_url)}
           target="_blank"
           rel="noreferrer"
           className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-indigo-600 hover:border-indigo-300 hover:bg-indigo-50 transition max-w-full"

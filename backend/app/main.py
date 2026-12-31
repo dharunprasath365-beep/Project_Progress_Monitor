@@ -4,12 +4,13 @@ import asyncio
 from contextlib import asynccontextmanager, suppress
 from datetime import timedelta
 
-from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.auth import create_access_token, get_current_user, hash_password, verify_password
+from app.security import check_rate_limit, get_client_ip, sanitize_http_url
 from app.config import get_settings
 from app.database import SessionLocal, ensure_utc, get_db, init_schema, utcnow
 from app.models import (
@@ -130,6 +131,16 @@ app.include_router(assistant_router)
 app.include_router(meetings_router)
 
 
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    return response
+
+
 # ---------------------------------------------------------------------------
 # Health & meta
 # ---------------------------------------------------------------------------
@@ -164,7 +175,8 @@ def _normalize_whatsapp(raw: str) -> str:
 
 
 @app.post("/api/auth/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+def register(payload: RegisterRequest, request: Request, db: Session = Depends(get_db)):
+    check_rate_limit(f"register:{get_client_ip(request)}", max_requests=6, window_seconds=60)
     email = payload.email.strip().lower()
     if "@" not in email or "." not in email.split("@")[-1]:
         raise HTTPException(status_code=400, detail="Please enter a valid email address")
@@ -181,6 +193,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
         role_title=payload.role_title.strip() or "Team Member",
         avatar_color=color,
         whatsapp_number=_normalize_whatsapp(payload.whatsapp_number),
+        is_admin=(user_count == 0),
         bio=payload.bio.strip(),
     )
     db.add(user)
@@ -189,19 +202,30 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(user)
 
-    token = create_access_token(user.id)
+    token = create_access_token(user.id, user.token_version)
     return AuthResponse(access_token=token, user=user_to_brief(user))  # type: ignore[arg-type]
 
 
 @app.post("/api/auth/login", response_model=AuthResponse)
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
+def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    check_rate_limit(f"login:{get_client_ip(request)}", max_requests=12, window_seconds=60)
     email = payload.email.strip().lower()
     user = db.scalar(select(User).where(User.email == email))
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
-    token = create_access_token(user.id)
+    token = create_access_token(user.id, user.token_version)
     return AuthResponse(access_token=token, user=user_to_brief(user))  # type: ignore[arg-type]
+
+
+@app.post("/api/auth/logout-all", status_code=status.HTTP_204_NO_CONTENT)
+def logout_all_sessions(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Revoke every existing JWT for the current user across all devices."""
+    current_user.token_version = int(current_user.token_version or 0) + 1
+    db.commit()
 
 
 @app.get("/api/auth/me", response_model=UserBrief)
@@ -222,10 +246,7 @@ def update_me(
     if payload.avatar_color is not None:
         current_user.avatar_color = payload.avatar_color.strip()
     if payload.avatar_url is not None:
-        url = payload.avatar_url.strip()
-        if url and not (url.startswith("https://") or url.startswith("http://")):
-            raise HTTPException(status_code=400, detail="Avatar URL must start with https:// or http://")
-        current_user.avatar_url = url
+        current_user.avatar_url = sanitize_http_url(payload.avatar_url, "Avatar URL")
     if payload.github_username is not None:
         current_user.github_username = payload.github_username.strip().lstrip("@")
     if payload.whatsapp_number is not None:
@@ -249,15 +270,20 @@ def list_users(
 @app.delete("/api/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_user(
     user_id: int,
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Permanently delete a team member from the database.
+    """Permanently delete a team member from the database (self or admin only).
 
     Events and deliverables they owned remain preserved (owner_id set to NULL),
     while memberships, authored updates, reactions, comments, praises, and
     assigned reminders cascade delete.
     """
+    if not current_user.is_admin and current_user.id != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only workspace admins or the account owner can delete this member",
+        )
     user = db.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="Team member not found")
@@ -332,9 +358,9 @@ def create_event(
         venue=payload.venue.strip(),
         status=payload.status,
         stage=payload.stage.strip() or "Ideation",
-        repo_url=payload.repo_url.strip(),
-        deck_url=payload.deck_url.strip(),
-        paper_url=payload.paper_url.strip(),
+        repo_url=sanitize_http_url(payload.repo_url, "Repository URL"),
+        deck_url=sanitize_http_url(payload.deck_url, "Deck URL"),
+        paper_url=sanitize_http_url(payload.paper_url, "Paper URL"),
         owner_id=current_user.id,
     )
     db.add(ev)
@@ -388,17 +414,33 @@ def get_event(
 def update_event(
     event_id: int,
     payload: EventUpdate,
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     ev = db.get(Event, event_id)
     if not ev:
         raise HTTPException(status_code=404, detail="Event not found")
+    is_member = bool(
+        db.scalar(
+            select(EventMember.id).where(
+                EventMember.event_id == event_id, EventMember.user_id == current_user.id
+            )
+        )
+    )
+    if not (current_user.is_admin or ev.owner_id == current_user.id or is_member):
+        raise HTTPException(status_code=403, detail="Only event members, owner, or admin can edit this track")
 
     data = payload.model_dump(exclude_unset=True)
     for field in ("submission_deadline", "event_date"):
         if field in data:
             data[field] = ensure_utc(data[field])
+    for url_field, label in (
+        ("repo_url", "Repository URL"),
+        ("deck_url", "Deck URL"),
+        ("paper_url", "Paper URL"),
+    ):
+        if url_field in data:
+            data[url_field] = sanitize_http_url(data[url_field], label)
     for key, value in data.items():
         if isinstance(value, str):
             value = value.strip()
@@ -411,12 +453,14 @@ def update_event(
 @app.delete("/api/events/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_event(
     event_id: int,
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     ev = db.get(Event, event_id)
     if not ev:
         raise HTTPException(status_code=404, detail="Event not found")
+    if not (current_user.is_admin or ev.owner_id == current_user.id):
+        raise HTTPException(status_code=403, detail="Only the track owner or an admin can delete this event")
     db.delete(ev)
     db.commit()
 
@@ -425,12 +469,21 @@ def delete_event(
 def add_event_member(
     event_id: int,
     payload: EventMemberAdd,
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     ev = db.get(Event, event_id)
     if not ev:
         raise HTTPException(status_code=404, detail="Event not found")
+    is_member = bool(
+        db.scalar(
+            select(EventMember.id).where(
+                EventMember.event_id == event_id, EventMember.user_id == current_user.id
+            )
+        )
+    )
+    if not (current_user.is_admin or ev.owner_id == current_user.id or is_member):
+        raise HTTPException(status_code=403, detail="Only event members, owner, or admin can manage roster")
     user = db.get(User, payload.user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -460,12 +513,17 @@ def add_event_member(
 def remove_event_member(
     event_id: int,
     user_id: int,
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     ev = db.get(Event, event_id)
     if not ev:
         raise HTTPException(status_code=404, detail="Event not found")
+    if not (current_user.is_admin or ev.owner_id == current_user.id or current_user.id == user_id):
+        raise HTTPException(
+            status_code=403,
+            detail="Only the track owner, an admin, or the member themselves can remove from this event",
+        )
     membership = db.scalar(
         select(EventMember).where(
             EventMember.event_id == event_id,
@@ -613,12 +671,19 @@ def update_deliverable(
 @app.delete("/api/deliverables/{deliverable_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_deliverable(
     deliverable_id: int,
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     d = db.get(Deliverable, deliverable_id)
     if not d:
         raise HTTPException(status_code=404, detail="Deliverable not found")
+    ev = db.get(Event, d.event_id)
+    if not (
+        current_user.is_admin
+        or d.owner_id == current_user.id
+        or (ev and ev.owner_id == current_user.id)
+    ):
+        raise HTTPException(status_code=403, detail="Only deliverable owner, track owner, or admin can delete this")
     db.delete(d)
     db.commit()
 
@@ -682,7 +747,7 @@ def create_update(
         category=payload.category,
         status_tag=payload.status_tag,
         content=payload.content.strip(),
-        link_url=payload.link_url.strip(),
+        link_url=sanitize_http_url(payload.link_url, "Link URL"),
         pinned=payload.pinned,
     )
     db.add(u)
@@ -701,6 +766,17 @@ def patch_update(
     if not u:
         raise HTTPException(status_code=404, detail="Progress update not found")
     data = payload.model_dump(exclude_unset=True)
+    content_fields = {"content", "category", "status_tag", "link_url"}
+    if any(k in content_fields for k in data) and not (
+        current_user.is_admin or u.author_id == current_user.id
+    ):
+        raise HTTPException(status_code=403, detail="Only the author or an admin can edit this update")
+    if "pinned" in data and not (current_user.is_admin or u.author_id == current_user.id):
+        ev = db.get(Event, u.event_id)
+        if not (ev and ev.owner_id == current_user.id):
+            raise HTTPException(status_code=403, detail="Only the author, track owner, or admin can pin this update")
+    if "link_url" in data:
+        data["link_url"] = sanitize_http_url(data["link_url"], "Link URL")
     for key, val in data.items():
         if isinstance(val, str):
             val = val.strip()
@@ -718,8 +794,8 @@ def delete_update(
     u = db.get(ProgressUpdate, update_id)
     if not u:
         raise HTTPException(status_code=404, detail="Progress update not found")
-    if u.author_id != current_user.id:
-        raise HTTPException(status_code=403, detail="Only the author can delete this update")
+    if not (current_user.is_admin or u.author_id == current_user.id):
+        raise HTTPException(status_code=403, detail="Only the author or an admin can delete this update")
     db.delete(u)
     db.commit()
 
@@ -976,12 +1052,20 @@ def update_reminder(
 @app.delete("/api/reminders/{reminder_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_reminder(
     reminder_id: int,
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     rem = db.get(Reminder, reminder_id)
     if not rem:
         raise HTTPException(status_code=404, detail="Reminder not found")
+    ev = db.get(Event, rem.event_id) if rem.event_id else None
+    if not (
+        current_user.is_admin
+        or rem.created_by_id == current_user.id
+        or rem.assignee_id == current_user.id
+        or (ev and ev.owner_id == current_user.id)
+    ):
+        raise HTTPException(status_code=403, detail="Only the creator, assignee, track owner, or admin can delete this reminder")
     db.delete(rem)
     db.commit()
 

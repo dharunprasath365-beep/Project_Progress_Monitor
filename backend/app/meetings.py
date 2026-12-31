@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import uuid
 from datetime import datetime, timedelta
 
@@ -8,10 +9,11 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from app.auth import decrypt_secret, encrypt_secret, get_current_user
+from app.auth import decrypt_secret, encrypt_secret, get_current_user, get_optional_current_user
 from app.config import get_settings
 from app.database import ensure_utc, get_db, utcnow
 from app.mailer import build_meeting_reminder_email, send_email_smtp
+from app.security import check_rate_limit, sanitize_http_url
 from app.models import Event, Meeting, MeetingAttendee, Reminder, User
 from app.schemas import (
     MeetingCreate,
@@ -293,7 +295,7 @@ def create_meeting(
     attendees = list(db.scalars(select(User).where(User.id.in_(attendee_ids))).all())
     attendee_emails = [u.email for u in attendees if u.email]
 
-    meet_url = payload.meet_url.strip()
+    meet_url = sanitize_http_url(payload.meet_url, "Google Meet URL")
     google_event_id = ""
     if payload.auto_generate_meet:
         meet_url, google_event_id = _create_google_calendar_meet(
@@ -354,12 +356,19 @@ def create_meeting(
 def update_meeting(
     meeting_id: int,
     payload: MeetingUpdate,
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     m = _load_meeting(db, meeting_id)
     if not m:
         raise HTTPException(status_code=404, detail="Meeting not found")
+    ev = db.get(Event, m.event_id) if m.event_id else None
+    if not (
+        current_user.is_admin
+        or m.created_by_id == current_user.id
+        or (ev and ev.owner_id == current_user.id)
+    ):
+        raise HTTPException(status_code=403, detail="Only the meeting host, track owner, or admin can modify this meeting")
 
     if payload.title is not None:
         m.title = payload.title.strip()
@@ -373,7 +382,7 @@ def update_meeting(
     if payload.duration_minutes is not None:
         m.duration_minutes = payload.duration_minutes
     if payload.meet_url is not None:
-        m.meet_url = payload.meet_url.strip()
+        m.meet_url = sanitize_http_url(payload.meet_url, "Google Meet URL")
     if payload.reminder_minutes_before is not None:
         m.reminder_minutes_before = payload.reminder_minutes_before
     if payload.status is not None:
@@ -394,12 +403,19 @@ def update_meeting(
 @router.delete("/{meeting_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_meeting(
     meeting_id: int,
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     m = db.get(Meeting, meeting_id)
     if not m:
         raise HTTPException(status_code=404, detail="Meeting not found")
+    ev = db.get(Event, m.event_id) if m.event_id else None
+    if not (
+        current_user.is_admin
+        or m.created_by_id == current_user.id
+        or (ev and ev.owner_id == current_user.id)
+    ):
+        raise HTTPException(status_code=403, detail="Only the meeting host, track owner, or admin can delete this meeting")
     db.delete(m)
     db.commit()
 
@@ -407,9 +423,10 @@ def delete_meeting(
 @router.post("/{meeting_id}/send-reminder", response_model=MeetingReminderSendOut)
 def send_meeting_reminder_now(
     meeting_id: int,
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    check_rate_limit(f"mail:{current_user.id}", max_requests=5, window_seconds=60)
     settings = get_settings()
     m = _load_meeting(db, meeting_id)
     if not m:
@@ -438,9 +455,15 @@ def send_meeting_reminder_now(
 @router.post("/dispatch-reminders", response_model=MeetingDispatchResultOut)
 def dispatch_reminders_endpoint(
     x_cron_secret: str | None = Header(default=None),
+    current_user: User | None = Depends(get_optional_current_user),
     db: Session = Depends(get_db),
 ):
     settings = get_settings()
-    if settings.meeting_cron_secret.strip() and x_cron_secret != settings.meeting_cron_secret.strip():
-        raise HTTPException(status_code=401, detail="Invalid cron secret")
+    secret = settings.meeting_cron_secret.strip()
+    cron_ok = bool(secret and x_cron_secret and hmac.compare_digest(x_cron_secret, secret))
+    if not cron_ok and current_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication or valid X-Cron-Secret required",
+        )
     return dispatch_due_meeting_reminders(db)

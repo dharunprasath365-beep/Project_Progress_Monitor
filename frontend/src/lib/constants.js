@@ -198,6 +198,17 @@ export function cleanWhatsAppDigits(phone = '') {
   return String(phone || '').replace(/\D/g, '')
 }
 
+export function safeHref(url = '') {
+  const s = String(url || '').trim()
+  if (!s) return ''
+  try {
+    const parsed = new URL(s)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : ''
+  } catch {
+    return ''
+  }
+}
+
 export function buildWhatsAppUrl({ phone = '', text = '' }) {
   const digits = cleanWhatsAppDigits(phone)
   const encoded = encodeURIComponent(text || '')

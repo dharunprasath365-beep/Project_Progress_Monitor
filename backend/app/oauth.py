@@ -94,7 +94,7 @@ def _build_authorize_url(provider: str, state: str, *, include_calendar: bool = 
         params = {
             "client_id": settings.github_client_id,
             "redirect_uri": redirect_uri,
-            "scope": "read:user user:email repo",
+            "scope": settings.github_oauth_scope.strip() or "read:user user:email",
             "state": state,
         }
         return f"https://github.com/login/oauth/authorize?{urlencode(params)}"
@@ -169,6 +169,7 @@ def _upsert_or_link_user(
             avatar_color=AVATAR_PALETTE[count % len(AVATAR_PALETTE)],
             avatar_url=avatar_url or "",
             auth_provider=provider,
+            is_admin=(count == 0),
             google_id=provider_id if provider == "google" else None,
             github_id=provider_id if provider == "github" else None,
             github_username=github_username if provider == "github" else "",
@@ -393,7 +394,7 @@ def oauth_callback(
     if mode == "link":
         return RedirectResponse(url=f"{frontend_url}/team#linked={provider}")
 
-    jwt_token = create_access_token(user.id)
+    jwt_token = create_access_token(user.id, user.token_version)
     return RedirectResponse(url=f"{frontend_url}/auth/callback#token={jwt_token}")
 
 

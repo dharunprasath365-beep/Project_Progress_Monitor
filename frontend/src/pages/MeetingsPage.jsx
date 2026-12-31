@@ -19,6 +19,7 @@ import {
   buildWhatsAppUrl,
   formatCountdown,
   formatDateTime,
+  safeHref,
   toLocalDateTimeInput,
 } from '../lib/constants'
 import { useToast } from '../components/Toast'
@@ -409,10 +410,10 @@ export default function MeetingsPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {m.meet_url ? (
+                    {safeHref(m.meet_url) ? (
                       <>
                         <a
-                          href={m.meet_url}
+                          href={safeHref(m.meet_url)}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 transition"

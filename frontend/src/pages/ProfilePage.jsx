@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Award, CheckCircle2, RotateCcw, Save, TrendingUp, Users } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Award, CheckCircle2, LogOut, RotateCcw, Save, TrendingUp, Users } from 'lucide-react'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useToast } from '../components/Toast'
@@ -19,7 +20,8 @@ const AVATAR_SWATCHES = [
 ]
 
 export default function ProfilePage() {
-  const { user, refreshMe } = useAuth()
+  const { user, refreshMe, logout } = useAuth()
+  const navigate = useNavigate()
   const toast = useToast()
   const [form, setForm] = useState({
     name: '',
@@ -295,9 +297,29 @@ export default function ProfilePage() {
         </div>
 
         <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <span className="text-xs text-slate-400">
-            Joined {joinedLabel} · Sign-in method: {user?.auth_provider || 'email'}
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-xs text-slate-400">
+              Joined {joinedLabel} · Sign-in: {user?.auth_provider || 'email'}
+              {user?.is_admin ? ' · Admin' : ''}
+            </span>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!window.confirm('Sign out from all devices and revoke all active login tokens?')) return
+                try {
+                  await api.logoutAll()
+                  logout()
+                  toast.info('Signed out of all devices.')
+                  navigate('/auth', { replace: true })
+                } catch (err) {
+                  toast.error(err.message)
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
+            >
+              <LogOut className="h-3 w-3" /> Sign out all devices
+            </button>
+          </div>
           <button
             type="submit"
             disabled={saving}
