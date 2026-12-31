@@ -67,7 +67,7 @@ export default function AuthPage() {
   }
 
   return (
-    <div className="min-h-screen grid lg:grid-cols-12 bg-[#F6F7FB]">
+    <div className="min-h-dvh grid lg:grid-cols-12 bg-[#F6F7FB]">
       {/* Brand hero panel */}
       <div className="hidden lg:flex lg:col-span-6 xl:col-span-7 flex-col justify-between p-12 bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 text-white relative overflow-hidden">
         <div
@@ -121,8 +121,8 @@ export default function AuthPage() {
       </div>
 
       {/* Auth form panel */}
-      <div className="lg:col-span-6 xl:col-span-5 flex flex-col justify-center px-6 py-10 sm:px-12 relative">
-        <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
+      <div className="lg:col-span-6 xl:col-span-5 flex flex-col justify-center px-5 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))] sm:px-12 relative">
+        <div className="absolute top-[max(1rem,env(safe-area-inset-top))] right-4 sm:top-6 sm:right-6">
           <ThemeToggle compact />
         </div>
         <div className="w-full max-w-md mx-auto">

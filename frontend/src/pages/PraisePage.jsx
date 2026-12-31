@@ -93,31 +93,31 @@ export default function PraisePage() {
       </div>
 
       {/* Compact Rating Summary Strip */}
-      <div className="grid grid-cols-3 gap-3">
-        <div className="card-surface rounded-2xl p-4">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            Avg Team Rating
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+        <div className="card-surface rounded-2xl p-3 sm:p-4">
+          <div className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide text-slate-500 leading-tight">
+            Avg Rating
           </div>
-          <div className="mt-1.5 flex items-center gap-2">
-            <span className="font-mono text-2xl font-bold text-slate-900">
+          <div className="mt-1.5 flex items-center gap-1.5 sm:gap-2">
+            <span className="font-mono text-xl sm:text-2xl font-bold text-slate-900">
               {overallStats.avg || '—'}
             </span>
-            {overallStats.avg && <Star className="h-5 w-5 fill-amber-400 text-amber-400" />}
+            {overallStats.avg && <Star className="h-4 w-4 sm:h-5 sm:w-5 fill-amber-400 text-amber-400 shrink-0" />}
           </div>
         </div>
-        <div className="card-surface rounded-2xl p-4">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        <div className="card-surface rounded-2xl p-3 sm:p-4">
+          <div className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide text-slate-500 leading-tight">
             Total Ratings
           </div>
-          <div className="mt-1.5 font-mono text-2xl font-bold text-slate-900">
+          <div className="mt-1.5 font-mono text-xl sm:text-2xl font-bold text-slate-900">
             {overallStats.count}
           </div>
         </div>
-        <div className="card-surface rounded-2xl p-4">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            5-Star Reviews
+        <div className="card-surface rounded-2xl p-3 sm:p-4">
+          <div className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide text-slate-500 leading-tight">
+            5-Star
           </div>
-          <div className="mt-1.5 font-mono text-2xl font-bold text-amber-600">
+          <div className="mt-1.5 font-mono text-xl sm:text-2xl font-bold text-amber-600">
             {overallStats.fiveStars}
           </div>
         </div>

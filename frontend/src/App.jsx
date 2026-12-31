@@ -1,7 +1,9 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './lib/auth'
 import { ThemeProvider } from './lib/theme'
+import { PwaProvider } from './lib/pwa'
 import { ToastProvider } from './components/Toast'
+import PwaManager from './components/PwaManager'
 import Layout from './components/Layout'
 import AuthPage from './pages/AuthPage'
 import OAuthCallbackPage from './pages/OAuthCallbackPage'
@@ -47,10 +49,12 @@ function PublicOnly({ children }) {
 export default function App() {
   return (
     <ThemeProvider>
-      <ToastProvider>
-        <AuthProvider>
-          <BrowserRouter>
-            <Routes>
+      <PwaProvider>
+        <ToastProvider>
+          <AuthProvider>
+            <BrowserRouter>
+              <PwaManager />
+              <Routes>
               <Route
                 path="/auth"
                 element={
@@ -85,10 +89,11 @@ export default function App() {
                 <Route path="/profile" element={<ProfilePage />} />
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </BrowserRouter>
-        </AuthProvider>
-      </ToastProvider>
+              </Routes>
+            </BrowserRouter>
+          </AuthProvider>
+        </ToastProvider>
+      </PwaProvider>
     </ThemeProvider>
   )
 }

@@ -186,7 +186,7 @@ export default function TeamPage() {
 
       {/* Connected Accounts */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="card-surface rounded-2xl p-5 flex items-center justify-between gap-4">
+        <div className="card-surface rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white shadow-xs">
               <GoogleIcon className="h-5 w-5" />
@@ -229,7 +229,7 @@ export default function TeamPage() {
           )}
         </div>
 
-        <div className="card-surface rounded-2xl p-5 flex items-center justify-between gap-4">
+        <div className="card-surface rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white shadow-xs">
               <GitHubIcon className="h-5 w-5" />
@@ -346,7 +346,7 @@ export default function TeamPage() {
                 </div>
 
                 {!inv.is_used && (
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     <button
                       onClick={() => handleCopyInvite(inv)}
                       className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"

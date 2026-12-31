@@ -188,7 +188,7 @@ export default function AssistantWidget() {
   return (
     <>
       {open && (
-        <div className="fixed bottom-20 right-4 sm:right-5 z-50 w-[390px] max-w-[calc(100vw-2rem)] h-[540px] max-h-[calc(100vh-8.5rem)] animate-slide-up">
+        <div className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 sm:right-5 z-50 w-[390px] max-w-[calc(100vw-2rem)] h-[540px] max-h-[calc(100dvh-8.5rem-env(safe-area-inset-bottom))] animate-slide-up">
           {/* Animated panda walking across the top edge of the AI chatbox */}
           <PandaWalker fast={busy} />
 
@@ -338,7 +338,7 @@ export default function AssistantWidget() {
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-label={open ? 'Close AI assistant' : 'Open AI assistant'}
-        className="fixed bottom-5 right-4 sm:right-5 z-50 inline-flex h-12 items-center gap-2 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 px-4 text-sm font-semibold text-white shadow-lg shadow-indigo-500/30 hover:brightness-110 active:scale-95 transition cursor-pointer overflow-visible"
+        className="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] right-4 sm:right-5 z-50 inline-flex h-12 items-center gap-2 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 px-4 text-sm font-semibold text-white shadow-lg shadow-indigo-500/30 hover:brightness-110 active:scale-95 transition cursor-pointer overflow-visible"
       >
         {!open && <MiniPandaPeek />}
         {open ? (

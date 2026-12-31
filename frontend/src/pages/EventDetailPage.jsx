@@ -345,12 +345,12 @@ export default function EventDetailPage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-1 border-b border-slate-200">
+      <div className="flex gap-1 border-b border-slate-200 overflow-x-auto whitespace-nowrap -mx-1 px-1">
         {TABS.map((t) => (
           <button
             key={t.key}
             onClick={() => setTab(t.key)}
-            className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition cursor-pointer ${
+            className={`px-3.5 sm:px-4 py-2.5 text-sm font-semibold border-b-2 transition cursor-pointer shrink-0 ${
               tab === t.key
                 ? 'border-indigo-600 text-indigo-700'
                 : 'border-transparent text-slate-500 hover:text-slate-900'
@@ -506,7 +506,7 @@ export default function EventDetailPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0 pl-8 sm:pl-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0 pl-8 sm:pl-0">
                     {d.owner && (
                       <div className="flex items-center gap-1.5 text-xs text-slate-600">
                         <Avatar user={d.owner} size="xs" />
@@ -584,7 +584,7 @@ export default function EventDetailPage() {
                       For {r.assignee?.name || 'Whole team'} · Due {formatDateTime(r.due_at)}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {r.status !== 'done' && (
                       <>
                         <a
@@ -788,7 +788,7 @@ export default function EventDetailPage() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <Link
                 to="/team"
                 className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"

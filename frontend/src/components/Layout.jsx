@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   Activity,
-  Award,
   Bell,
+  Download,
   Gamepad2,
   LayoutDashboard,
   LogOut,
@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
+import { usePwa } from '../lib/pwa'
 import Avatar from './Avatar'
 import DigestModal from './DigestModal'
 import ThemeToggle from './ThemeToggle'
@@ -40,6 +41,7 @@ const NAV_ITEMS = [
 
 export default function Layout() {
   const { user, logout } = useAuth()
+  const { isInstalled, promptInstall } = usePwa()
   const navigate = useNavigate()
   const location = useLocation()
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -150,9 +152,24 @@ export default function Layout() {
         </div>
       </nav>
 
-      {/* Theme & user footer */}
-      <div className="p-3 border-t border-slate-100 space-y-2.5">
-        <ThemeToggle />
+      {/* Theme, install & user footer */}
+      <div className="p-3 border-t border-slate-100 space-y-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="flex items-center gap-2">
+          <div className="flex-1 min-w-0">
+            <ThemeToggle />
+          </div>
+          {!isInstalled && (
+            <button
+              type="button"
+              onClick={promptInstall}
+              title="Install HackPulse app"
+              className="inline-flex items-center justify-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition cursor-pointer shrink-0"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Install</span>
+            </button>
+          )}
+        </div>
 
         <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50/70 px-2.5 py-2">
           <NavLink
@@ -201,22 +218,33 @@ export default function Layout() {
       {/* Main area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top bar (mobile + compact quick actions) */}
-        <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-slate-200/80 bg-white/85 backdrop-blur-md px-4 sm:px-6 h-14 lg:hidden">
-          <div className="flex items-center gap-2.5">
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-slate-200/80 bg-white/85 backdrop-blur-md px-3 sm:px-6 min-h-14 pt-[env(safe-area-inset-top)] lg:hidden">
+          <div className="flex items-center gap-2">
             <button
               onClick={() => setMobileOpen(true)}
-              className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
+              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 cursor-pointer"
               aria-label="Open navigation"
             >
               <Menu className="h-5 w-5" />
             </button>
             <span className="font-display text-base font-extrabold text-slate-900">HackPulse</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            {!isInstalled && (
+              <button
+                type="button"
+                onClick={promptInstall}
+                className="rounded-lg p-2 text-indigo-600 hover:bg-indigo-50 cursor-pointer"
+                aria-label="Install HackPulse"
+                title="Install HackPulse"
+              >
+                <Download className="h-4 w-4" />
+              </button>
+            )}
             <ThemeToggle compact />
             <button
               onClick={() => setDigestOpen(true)}
-              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100"
+              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 cursor-pointer"
               aria-label="Share digest"
             >
               <Share2 className="h-4 w-4" />
@@ -224,6 +252,7 @@ export default function Layout() {
             <NavLink
               to="/reminders"
               className="relative rounded-lg p-2 text-slate-600 hover:bg-slate-100"
+              aria-label="Reminders"
             >
               <Bell className="h-4 w-4" />
               {openReminders > 0 && (
@@ -235,7 +264,7 @@ export default function Layout() {
           </div>
         </header>
 
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-7xl w-full mx-auto">
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-5 sm:py-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-8 max-w-7xl w-full mx-auto min-w-0">
           <Outlet />
         </main>
       </div>
