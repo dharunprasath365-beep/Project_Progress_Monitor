@@ -25,6 +25,10 @@ GAME_META: dict[str, dict] = {
     "memory": {"lower_is_better": False, "unit": "pts", "min": 100, "max": 1000},
     "trivia": {"lower_is_better": False, "unit": "pts", "min": 0, "max": 600},
     "scramble": {"lower_is_better": False, "unit": "pts", "min": 0, "max": 1000},
+    "snake": {"lower_is_better": False, "unit": "pts", "min": 0, "max": 50000},
+    "g2048": {"lower_is_better": False, "unit": "pts", "min": 0, "max": 500000},
+    "flappy": {"lower_is_better": False, "unit": "pts", "min": 0, "max": 5000},
+    "breakout": {"lower_is_better": False, "unit": "pts", "min": 0, "max": 50000},
 }
 
 
@@ -68,7 +72,7 @@ def _build_games_overview(db: Session, current_user: User) -> GamesOverviewOut:
             best_by_game_user[r.game_key][r.user_id] = r
 
     leaderboards: list[GameLeaderboardOut] = []
-    for key in ("reaction", "memory", "trivia", "scramble"):
+    for key in tuple(GAME_META.keys()):
         meta = GAME_META[key]
         entries = list(best_by_game_user[key].values())
         entries.sort(

@@ -91,3 +91,15 @@ def test_games_scores_sorting_validation_and_teammate_scoping(client: TestClient
     tr = next(x for x in lb if x["game_key"] == "trivia")["entries"]
     assert [e["user"]["id"] for e in rx] == [bob_id, alice_id]
     assert [e["user"]["id"] for e in tr] == [alice_id, bob_id]
+
+    # New arcade classics save & appear cleanly
+    for gkey, sc, det in [
+        ("snake", 140, "Length 17"),
+        ("g2048", 2480, "Max tile 256"),
+        ("flappy", 12, "12 gates cleared"),
+        ("breakout", 340, "17/28 bricks"),
+    ]:
+        res = client.post("/api/games/scores", headers=alice_h, json={"game_key": gkey, "score": sc, "detail": det})
+        assert res.status_code == 201, res.text
+        lb_g = next(x for x in res.json()["leaderboards"] if x["game_key"] == gkey)["entries"]
+        assert lb_g[0]["score"] == sc

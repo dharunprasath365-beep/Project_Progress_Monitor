@@ -844,12 +844,21 @@ class AdminPlatformAnalyticsOut(BaseModel):
 # ---------------------------------------------------------------------------
 # Team Break Mini-Games Schemas
 # ---------------------------------------------------------------------------
-GameKey = Literal["reaction", "memory", "trivia", "scramble"]
+GameKey = Literal[
+    "reaction",
+    "memory",
+    "trivia",
+    "scramble",
+    "snake",
+    "g2048",
+    "flappy",
+    "breakout",
+]
 
 
 class GameScoreCreate(BaseModel):
     game_key: GameKey
-    score: int = Field(ge=0, le=5000)
+    score: int = Field(ge=0, le=500000)
     detail: str = Field(default="", max_length=120)
 
 

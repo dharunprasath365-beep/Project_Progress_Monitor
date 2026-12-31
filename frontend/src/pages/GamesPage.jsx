@@ -1,5 +1,14 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Brain, Gamepad2, Shuffle, Trophy, Zap } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  Blocks,
+  Brain,
+  Flame,
+  Gamepad2,
+  Grid2x2,
+  Shuffle,
+  Trophy,
+  Zap,
+} from 'lucide-react'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { formatRelativeTime } from '../lib/constants'
@@ -7,14 +16,61 @@ import { useToast } from '../components/Toast'
 import Avatar from '../components/Avatar'
 import {
   MemoryMatchGame,
-  TechTriviaGame,
   ReactionRushGame,
+  TechTriviaGame,
   WordScrambleGame,
 } from '../components/MiniGames'
+import {
+  BrickBreakerGame,
+  FlappyPulseGame,
+  Game2048,
+  SnakeDashGame,
+} from '../components/ArcadeGames'
 
 const GAMES = [
   {
+    key: 'snake',
+    category: 'arcade',
+    label: 'Snake Dash',
+    short: 'Classic grid snake',
+    icon: Flame,
+    tone: 'text-indigo-600 bg-indigo-50 border-indigo-200',
+    unit: 'pts',
+    lowerIsBetter: false,
+  },
+  {
+    key: 'g2048',
+    category: 'arcade',
+    label: '2048 Merge',
+    short: 'Slide & double tiles',
+    icon: Grid2x2,
+    tone: 'text-amber-600 bg-amber-50 border-amber-200',
+    unit: 'pts',
+    lowerIsBetter: false,
+  },
+  {
+    key: 'flappy',
+    category: 'arcade',
+    label: 'Flappy Pulse',
+    short: 'One-tap gate jumper',
+    icon: Zap,
+    tone: 'text-teal-600 bg-teal-50 border-teal-200',
+    unit: 'gates',
+    lowerIsBetter: false,
+  },
+  {
+    key: 'breakout',
+    category: 'arcade',
+    label: 'Brick Breaker',
+    short: 'Paddle & brick smash',
+    icon: Blocks,
+    tone: 'text-rose-600 bg-rose-50 border-rose-200',
+    unit: 'pts',
+    lowerIsBetter: false,
+  },
+  {
     key: 'reaction',
+    category: 'brain',
     label: 'Reaction Rush',
     short: 'Reflex test (ms)',
     icon: Zap,
@@ -24,37 +80,47 @@ const GAMES = [
   },
   {
     key: 'memory',
+    category: 'brain',
     label: 'Memory Match',
     short: '8 hackathon pairs',
     icon: Brain,
-    tone: 'text-indigo-600 bg-indigo-50 border-indigo-200',
+    tone: 'text-violet-600 bg-violet-50 border-violet-200',
     unit: 'pts',
     lowerIsBetter: false,
   },
   {
     key: 'trivia',
+    category: 'brain',
     label: 'Tech Blitz',
     short: '5 rapid dev Qs',
     icon: Gamepad2,
-    tone: 'text-amber-600 bg-amber-50 border-amber-200',
+    tone: 'text-sky-600 bg-sky-50 border-sky-200',
     unit: 'pts',
     lowerIsBetter: false,
   },
   {
     key: 'scramble',
+    category: 'brain',
     label: 'Word Scramble',
     short: '60s dev word sprint',
     icon: Shuffle,
-    tone: 'text-teal-600 bg-teal-50 border-teal-200',
+    tone: 'text-orange-600 bg-orange-50 border-orange-200',
     unit: 'pts',
     lowerIsBetter: false,
   },
 ]
 
+const CATEGORIES = [
+  { key: 'all', label: 'All Games (8)' },
+  { key: 'arcade', label: 'Arcade Classics (4)' },
+  { key: 'brain', label: 'Brain & Team (4)' },
+]
+
 export default function GamesPage() {
   const { user: currentUser } = useAuth()
   const toast = useToast()
-  const [activeKey, setActiveKey] = useState('reaction')
+  const [category, setCategory] = useState('all')
+  const [activeKey, setActiveKey] = useState('snake')
   const [data, setData] = useState({ leaderboards: [], recent_plays: [] })
   const [loading, setLoading] = useState(true)
 
@@ -73,33 +139,66 @@ export default function GamesPage() {
     loadLeaderboard()
   }, [loadLeaderboard])
 
-  const handleFinish = async (payload) => {
-    try {
-      const updated = await api.submitGameScore(payload)
-      setData(updated)
-      toast.success('Score posted to your Team Arcade board!')
-    } catch (err) {
-      toast.error(err.message)
-    }
-  }
+  const handleFinish = useCallback(
+    async (payload) => {
+      try {
+        const updated = await api.submitGameScore(payload)
+        setData(updated)
+        toast.success('Score posted to your Team Arcade board!')
+      } catch (err) {
+        toast.error(err.message)
+      }
+    },
+    [toast]
+  )
+
+  const visibleGames = useMemo(
+    () => (category === 'all' ? GAMES : GAMES.filter((g) => g.category === category)),
+    [category]
+  )
 
   const activeMeta = GAMES.find((g) => g.key === activeKey) || GAMES[0]
   const activeBoard = data.leaderboards.find((lb) => lb.game_key === activeKey)
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
-          Team Break Arcade
-        </h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Take a quick 1-minute breather between sprints and build rapport with your teammates on the high-score board.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
+            Team Break Arcade
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Ad-free browser arcade classics and quick brain breaks built for late-night hackathon recharge &amp; team rapport.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {CATEGORIES.map((c) => (
+            <button
+              key={c.key}
+              type="button"
+              onClick={() => {
+                setCategory(c.key)
+                if (c.key !== 'all' && activeMeta.category !== c.key) {
+                  const first = GAMES.find((g) => g.category === c.key)
+                  if (first) setActiveKey(first.key)
+                }
+              }}
+              className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                category === c.key
+                  ? 'border-indigo-600 bg-indigo-600 text-white'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {/* 4-Game Selector */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {GAMES.map((g) => {
+      {/* Game Selector Grid */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        {visibleGames.map((g) => {
           const Icon = g.icon
           const selected = activeKey === g.key
           const lb = data.leaderboards.find((x) => x.game_key === g.key)
@@ -139,11 +238,15 @@ export default function GamesPage() {
             <div>
               <h2 className="font-display text-lg font-bold text-slate-900">{activeMeta.label}</h2>
               <p className="text-xs text-slate-500">
-                {activeMeta.lowerIsBetter ? 'Lower milliseconds wins' : 'Higher points wins'} · scores shared only with your teammates
+                {activeMeta.lowerIsBetter ? 'Lower milliseconds wins' : 'Higher score wins'} · scores visible only to your teammates
               </p>
             </div>
           </div>
 
+          {activeKey === 'snake' && <SnakeDashGame onFinish={handleFinish} />}
+          {activeKey === 'g2048' && <Game2048 onFinish={handleFinish} />}
+          {activeKey === 'flappy' && <FlappyPulseGame onFinish={handleFinish} />}
+          {activeKey === 'breakout' && <BrickBreakerGame onFinish={handleFinish} />}
           {activeKey === 'reaction' && <ReactionRushGame onFinish={handleFinish} />}
           {activeKey === 'memory' && <MemoryMatchGame onFinish={handleFinish} />}
           {activeKey === 'trivia' && <TechTriviaGame onFinish={handleFinish} />}
@@ -188,7 +291,9 @@ export default function GamesPage() {
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] text-slate-500 truncate">{entry.detail || formatRelativeTime(entry.created_at)}</div>
+                          <div className="text-[11px] text-slate-500 truncate">
+                            {entry.detail || formatRelativeTime(entry.created_at)}
+                          </div>
                         </div>
                       </div>
                       <span className="font-mono text-sm font-extrabold text-indigo-700 shrink-0">
